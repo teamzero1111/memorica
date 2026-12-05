@@ -639,7 +639,11 @@ export default function HostWeddingWorkspacePage() {
 
       <EventCreatedCelebration eventId={wedding.id} />
       <MobileEventNav active={activeTab} ready={!missingEventDetails(wedding).length} onSelect={handleMobileTabSelect} />
-      <ChatBot weddingId={wedding.id} />
+      <ChatBot weddingId={wedding.id} onNavigateTab={(tab) => {
+                  if (["setup", "guests", "share", "social", "family", "budget", "bookings", "team", "updates", "overview", "analytics"].includes(tab)) {
+                    setActiveTab(tab as HostTab);
+                  }
+                }} />
       {/* Header Banner */}
       <div className="event-hero rounded-3xl border border-rose-200 p-4 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

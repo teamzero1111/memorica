@@ -52,16 +52,25 @@ type McpResponse = {
   error?: string;
 };
 
-type ChatbotStep = "couple" | "ceremonies" | "invitation" | "guests" | "budget" | "family" | "social";
+type ChatbotStep = "setup" | "guests" | "share" | "social" | "family" | "budget" | "bookings" | "team" | "updates" | "overview" | "analytics";
+
+type ChatEvent = { id: string; eventTitle: string; eventType: string };
 
 export default function ChatBot({
   weddingId: weddingIdProp,
   onCreateEvent,
+  hostedEvents: hostedEventsProp = [],
+  onOpenEvent,
+  onNavigateTab,
 }: {
   weddingId?: string;
   onCreateEvent?: () => void;
+  hostedEvents?: ChatEvent[];
+  onOpenEvent?: (eventId: string) => void;
+  onNavigateTab?: (tab: ChatbotStep) => void;
 }) {
   const [weddingId, setWeddingId] = useState(weddingIdProp || "");
+  const [hostedEvents, setHostedEvents] = useState<ChatEvent[]>(hostedEventsProp);
   const [user, setUser] = useState<any>(null);
   const [messages, setMessages] = useState<BotMessage[]>([]);
   const [input, setInput] = useState("");
@@ -145,6 +154,56 @@ export default function ChatBot({
       },
     ]);
     setInput("");
+
+    const lowerText = text.toLowerCase();
+
+    if (/\b(my events|list events|all events|switch event|change event)\b/.test(lowerText) && hostedEvents.length) {
+      setMessages((prev) => [...prev, {
+        id: String(Date.now()),
+        role: "bot",
+        text: `Choose an event: ${hostedEvents.map((event, index) => `${index + 1}. ${event.eventTitle || event.eventType}`).join(" • ")}`,
+        timestamp: new Date().toISOString(),
+      }]);
+      return;
+    }
+
+    const matchingEvent = hostedEvents.find((event) => lowerText.includes((event.eventTitle || event.eventType).toLowerCase()));
+    if (/\b(open|switch|edit|manage)\b/.test(lowerText) && matchingEvent) {
+      setWeddingId(matchingEvent.id);
+      onOpenEvent?.(matchingEvent.id);
+      setMessages((prev) => [...prev, {
+        id: String(Date.now()),
+        role: "bot",
+        text: `Opening ${matchingEvent.eventTitle || matchingEvent.eventType}. What would you like to edit?`,
+        timestamp: new Date().toISOString(),
+      }]);
+      return;
+    }
+
+    const tabMatches: Array<[RegExp, ChatbotStep]> = [
+      [/setup|event details|couple|ceremony|invitation card|invitation message/, "setup"],
+      [/guest|invite|rsvp|conflict/, "guests"],
+      [/whatsapp|share|send invitation/, "share"],
+      [/social|photo|moment|post/, "social"],
+      [/family|poll|task/, "family"],
+      [/budget|finance|payment|rupee|₹/, "budget"],
+      [/booking|vendor|receipt/, "bookings"],
+      [/admin|co-admin|team|role|access/, "team"],
+      [/live update|announcement/, "updates"],
+      [/insight|analytics|report|activity/, "analytics"],
+      [/overview/, "overview"],
+    ];
+    const tabMatch = tabMatches.find(([pattern]) => pattern.test(lowerText));
+    if (tabMatch && /\b(open|go to|show|take me|navigate|manage|edit)\b/.test(lowerText)) {
+      onNavigateTab?.(tabMatch[1]);
+      setMessages((prev) => [...prev, {
+        id: String(Date.now()),
+        role: "bot",
+        text: `Opening ${tabMatch[1] === "share" ? "Share & WhatsApp" : tabMatch[1]} area.`,
+        timestamp: new Date().toISOString(),
+      }]);
+      return;
+    }
 
     if (!weddingId) {
       setMessages((prev) => [
@@ -386,6 +445,54 @@ export default function ChatBot({
                   <button type="button" onClick={() => setShowActionSheet(null)} className="flex-1 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-xs font-semibold text-stone-700">Cancel</button>
                   <button type="button" onClick={() => handleAction(showActionSheet, actionSheetData)} className="flex-1 rounded-xl bg-emerald-700 px-3 py-2.5 text-xs font-semibold text-white">Confirm</button>
                 </div>
+              </div>
+            )}
+
+            {hostedEvents.length > 0 && (
+              <div className="border-b border-emerald-100 bg-white px-3 py-2">
+                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-stone-500">Your events</p>
+                <div className="no-scrollbar flex gap-2 overflow-x-auto">
+                  {hostedEvents.slice(0, 8).map((event) => (
+                    <button
+                      type="button"
+                      key={event.id}
+                      onClick={() => {
+                        setWeddingId(event.id);
+                        onOpenEvent?.(event.id);
+                        setMessages((prev) => [...prev, {
+                          id: String(Date.now()), role: "bot",
+                          text: `Opening ${event.eventTitle || event.eventType}. What would you like to edit?`,
+                          timestamp: new Date().toISOString(),
+                        }]);
+                      }}
+                      className={`min-h-10 shrink-0 rounded-full border px-3 py-2 text-xs font-semibold ${weddingId === event.id ? "border-emerald-700 bg-emerald-700 text-white" : "border-emerald-100 bg-emerald-50 text-emerald-900"}`}
+                    >
+                      {event.eventTitle || event.eventType}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {weddingId && (
+              <div className="no-scrollbar flex gap-2 overflow-x-auto border-b border-emerald-100 bg-white px-3 py-2">
+                {([["setup", "Setup"], ["guests", "Guests"], ["share", "Invite"], ["budget", "Budget"], ["social", "Social"], ["family", "Family"], ["bookings", "Bookings"], ["team", "Team"], ["updates", "Updates"], ["analytics", "Insights"]] as Array<[ChatbotStep, string]>).map(([tab, label]) => (
+                  <button
+                    type="button"
+                    key={tab}
+                    onClick={() => {
+                      onNavigateTab?.(tab);
+                      setMessages((prev) => [...prev, {
+                        id: String(Date.now()), role: "bot",
+                        text: `Opening ${label}.`,
+                        timestamp: new Date().toISOString(),
+                      }]);
+                    }}
+                    className="min-h-10 shrink-0 rounded-full border border-stone-200 bg-stone-50 px-3 text-xs font-semibold text-stone-700"
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             )}
 

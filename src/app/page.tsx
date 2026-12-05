@@ -1071,7 +1071,9 @@ export default function HomePage() {
       )}
       <ChatBot
         weddingId={hostedWeddings[0]?.id}
+        hostedEvents={hostedWeddings.map((event) => ({ id: event.id, eventTitle: event.eventTitle, eventType: event.eventType }))}
         onCreateEvent={() => setCreateModalOpen(true)}
+        onOpenEvent={(eventId) => router.push(`/host/weddings/${eventId}`)}
       />
     </div>
   );

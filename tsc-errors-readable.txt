@@ -1,0 +1,75 @@
+﻿src/app/host/weddings/[id]/page.tsx(595,9): error TS2322: Type '{ activeTab: HostTab; onTabSelect: (tab: HostTab) => void; wedding: WeddingDTO | null; isOwner: boolean; myRoleLabel: "Owner" | "Co-Admin"; guests: GuestDTO[]; ... 21 more ...; onLogout: () => Promise<...>; }' is not assignable to type 'IntrinsicAttributes & { active: HostTab; ready: boolean; onSelect: (tab: HostTab) => void; }'.
+  Property 'activeTab' does not exist on type 'IntrinsicAttributes & { active: HostTab; ready: boolean; onSelect: (tab: HostTab) => void; }'. Did you mean 'active'?
+src/app/host/weddings/[id]/page.tsx(605,25): error TS7006: Parameter 'guest' implicitly has an 'any' type.
+src/app/host/weddings/[id]/page.tsx(609,26): error TS7006: Parameter 'update' implicitly has an 'any' type.
+src/app/host/weddings/[id]/page.tsx(616,24): error TS7006: Parameter 'guest' implicitly has an 'any' type.
+src/app/host/weddings/[id]/page.tsx(621,25): error TS7006: Parameter 'guest' implicitly has an 'any' type.
+src/app/host/weddings/[id]/page.tsx(627,46): error TS2345: Argument of type '"finance"' is not assignable to parameter of type 'SetStateAction<HostTab>'.
+src/app/host/weddings/[id]/page.tsx(628,46): error TS2345: Argument of type '"vendor"' is not assignable to parameter of type 'SetStateAction<HostTab>'.
+src/app/host/weddings/[id]/page.tsx(630,39): error TS2345: Argument of type '"chat"' is not assignable to parameter of type 'SetStateAction<HostTab>'.
+src/app/host/weddings/[id]/page.tsx(631,44): error TS2345: Argument of type '"celebration"' is not assignable to parameter of type 'SetStateAction<HostTab>'.
+src/app/host/weddings/[id]/page.tsx(632,45): error TS2345: Argument of type '"import"' is not assignable to parameter of type 'SetStateAction<HostTab>'.
+src/app/host/weddings/[id]/page.tsx(635,47): error TS2345: Argument of type '"cards"' is not assignable to parameter of type 'SetStateAction<HostTab>'.
+src/app/host/weddings/[id]/page.tsx(637,37): error TS2345: Argument of type '"roles"' is not assignable to parameter of type 'SetStateAction<HostTab>'.
+src/app/host/weddings/[id]/page.tsx(638,40): error TS2345: Argument of type '"settings"' is not assignable to parameter of type 'SetStateAction<HostTab>'.
+src/app/host/weddings/[id]/page.tsx(713,55): error TS2345: Argument of type 'ChangeEvent<HTMLInputElement>' is not assignable to parameter of type 'SetStateAction<string>'.
+src/app/host/weddings/[id]/page.tsx(724,58): error TS2345: Argument of type 'ChangeEvent<HTMLInputElement>' is not assignable to parameter of type 'SetStateAction<string>'.
+src/app/host/weddings/[id]/page.tsx(756,49): error TS2345: Argument of type '"cards"' is not assignable to parameter of type 'SetStateAction<HostTab>'.
+src/app/host/weddings/[id]/page.tsx(772,12): error TS2367: This comparison appears to be unintentional because the types 'HostTab' and '"cards"' have no overlap.
+src/app/host/weddings/[id]/page.tsx(811,47): error TS2345: Argument of type '"import"' is not assignable to parameter of type 'SetStateAction<HostTab>'.
+src/app/host/weddings/[id]/page.tsx(925,12): error TS2367: This comparison appears to be unintentional because the types 'HostTab' and '"import"' have no overlap.
+src/app/host/weddings/[id]/page.tsx(929,17): error TS2322: Type '{ onImport: (importedGuests: any) => void; onClose: () => void; }' is not assignable to type 'IntrinsicAttributes & { eventId: string; guests: GuestDTO[]; onAdded: () => Promise<void>; }'.
+  Property 'onImport' does not exist on type 'IntrinsicAttributes & { eventId: string; guests: GuestDTO[]; onAdded: () => Promise<void>; }'.
+src/app/host/weddings/[id]/page.tsx(929,28): error TS7006: Parameter 'importedGuests' implicitly has an 'any' type.
+src/app/host/weddings/[id]/page.tsx(944,21): error TS2322: Type '() => void' is not assignable to type '() => Promise<void>'.
+  Type 'void' is not assignable to type 'Promise<void>'.
+src/app/host/weddings/[id]/page.tsx(948,31): error TS7006: Parameter 'err' implicitly has an 'any' type.
+src/app/host/weddings/[id]/page.tsx(1040,72): error TS2339: Property 'text' does not exist on type 'EventUpdateDTO'.
+src/app/host/weddings/[id]/page.tsx(1044,82): error TS2551: Property 'pinned' does not exist on type 'EventUpdateDTO'. Did you mean 'isPinned'?
+src/app/host/weddings/[id]/page.tsx(1046,36): error TS2551: Property 'pinned' does not exist on type 'EventUpdateDTO'. Did you mean 'isPinned'?
+src/app/host/weddings/[id]/page.tsx(1051,35): error TS2551: Property 'pinned' does not exist on type 'EventUpdateDTO'. Did you mean 'isPinned'?
+src/app/host/weddings/[id]/page.tsx(1072,80): error TS2551: Property 'pinned' does not exist on type 'EventUpdateDTO'. Did you mean 'isPinned'?
+src/app/host/weddings/[id]/page.tsx(1075,33): error TS2551: Property 'pinned' does not exist on type 'EventUpdateDTO'. Did you mean 'isPinned'?
+src/app/host/weddings/[id]/page.tsx(1083,12): error TS2367: This comparison appears to be unintentional because the types 'HostTab' and '"roles"' have no overlap.
+src/app/host/weddings/[id]/page.tsx(1088,17): error TS2322: Type '{ weddingId: string; initialRoles: any; onUpdateSuccess: (updatedRoles: any) => void; }' is not assignable to type 'IntrinsicAttributes & { weddingId: string; }'.
+  Property 'initialRoles' does not exist on type 'IntrinsicAttributes & { weddingId: string; }'.
+src/app/host/weddings/[id]/page.tsx(1088,39): error TS2339: Property 'roles' does not exist on type 'WeddingDTO'.
+src/app/host/weddings/[id]/page.tsx(1089,35): error TS7006: Parameter 'updatedRoles' implicitly has an 'any' type.
+src/app/host/weddings/[id]/page.tsx(1090,30): error TS2345: Argument of type '(prev: WeddingDTO | null) => { roles: any; eventType?: string | undefined; otherEventType?: string | undefined; moodTheme?: EventMoodId | undefined; setup?: EventSetup | undefined; ... 10 more ...; updatedAt?: string | undefined; }' is not assignable to parameter of type 'SetStateAction<WeddingDTO | null>'.
+  Type '(prev: WeddingDTO | null) => { roles: any; eventType?: string | undefined; otherEventType?: string | undefined; moodTheme?: EventMoodId | undefined; setup?: EventSetup | undefined; ... 10 more ...; updatedAt?: string | undefined; }' is not assignable to type '(prevState: WeddingDTO | null) => WeddingDTO | null'.
+    Call signature return types '{ roles: any; eventType?: string | undefined; otherEventType?: string | undefined; moodTheme?: EventMoodId | undefined; setup?: EventSetup | undefined; id?: string | undefined; ... 9 more ...; updatedAt?: string | undefined; }' and 'WeddingDTO | null' are incompatible.
+      The types of 'eventType' are incompatible between these types.
+        Type 'string | undefined' is not assignable to type 'string'.
+          Type 'undefined' is not assignable to type 'string'.
+src/app/host/weddings/[id]/page.tsx(1108,36): error TS2339: Property 'guestsAttending' does not exist on type 'AnalyticsEventDTO[]'.
+src/app/host/weddings/[id]/page.tsx(1114,36): error TS2339: Property 'guestsMaybe' does not exist on type 'AnalyticsEventDTO[]'.
+src/app/host/weddings/[id]/page.tsx(1120,36): error TS2339: Property 'guestsNotAttending' does not exist on type 'AnalyticsEventDTO[]'.
+src/app/host/weddings/[id]/page.tsx(1133,36): error TS2339: Property 'messagesSent' does not exist on type 'AnalyticsEventDTO[]'.
+src/app/host/weddings/[id]/page.tsx(1139,36): error TS2339: Property 'shares' does not exist on type 'AnalyticsEventDTO[]'.
+src/app/host/weddings/[id]/page.tsx(1145,36): error TS2339: Property 'comments' does not exist on type 'AnalyticsEventDTO[]'.
+src/app/host/weddings/[id]/page.tsx(1191,12): error TS2367: This comparison appears to be unintentional because the types 'HostTab' and '"settings"' have no overlap.
+src/app/host/weddings/[id]/page.tsx(1232,50): error TS2339: Property 'rsvpDeadline' does not exist on type 'WeddingDTO'.
+src/app/host/weddings/[id]/page.tsx(1238,34): error TS2339: Property 'guestLimit' does not exist on type 'WeddingDTO'.
+src/app/host/weddings/[id]/page.tsx(1244,75): error TS2339: Property 'name' does not exist on type '{ id: GuestGroupId; label: string; }'.
+src/app/host/weddings/[id]/page.tsx(1258,42): error TS2339: Property 'notifications' does not exist on type 'WeddingDTO'.
+src/app/host/weddings/[id]/page.tsx(1272,38): error TS2345: Argument of type '(prev: WeddingDTO | null) => { notifications: any; eventType?: string | undefined; otherEventType?: string | undefined; moodTheme?: EventMoodId | undefined; ... 11 more ...; updatedAt?: string | undefined; }' is not assignable to parameter of type 'SetStateAction<WeddingDTO | null>'.
+  Type '(prev: WeddingDTO | null) => { notifications: any; eventType?: string | undefined; otherEventType?: string | undefined; moodTheme?: EventMoodId | undefined; ... 11 more ...; updatedAt?: string | undefined; }' is not assignable to type '(prevState: WeddingDTO | null) => WeddingDTO | null'.
+    Call signature return types '{ notifications: any; eventType?: string | undefined; otherEventType?: string | undefined; moodTheme?: EventMoodId | undefined; setup?: EventSetup | undefined; ... 10 more ...; updatedAt?: string | undefined; }' and 'WeddingDTO | null' are incompatible.
+      The types of 'eventType' are incompatible between these types.
+        Type 'string | undefined' is not assignable to type 'string'.
+          Type 'undefined' is not assignable to type 'string'.
+src/app/host/weddings/[id]/page.tsx(1275,34): error TS18047: 'prev' is possibly 'null'.
+src/app/host/weddings/[id]/page.tsx(1275,39): error TS2339: Property 'notifications' does not exist on type 'WeddingDTO'.
+src/app/host/weddings/[id]/page.tsx(1293,42): error TS2339: Property 'notifications' does not exist on type 'WeddingDTO'.
+src/app/host/weddings/[id]/page.tsx(1307,38): error TS2345: Argument of type '(prev: WeddingDTO | null) => { notifications: any; eventType?: string | undefined; otherEventType?: string | undefined; moodTheme?: EventMoodId | undefined; ... 11 more ...; updatedAt?: string | undefined; }' is not assignable to parameter of type 'SetStateAction<WeddingDTO | null>'.
+  Type '(prev: WeddingDTO | null) => { notifications: any; eventType?: string | undefined; otherEventType?: string | undefined; moodTheme?: EventMoodId | undefined; ... 11 more ...; updatedAt?: string | undefined; }' is not assignable to type '(prevState: WeddingDTO | null) => WeddingDTO | null'.
+    Call signature return types '{ notifications: any; eventType?: string | undefined; otherEventType?: string | undefined; moodTheme?: EventMoodId | undefined; setup?: EventSetup | undefined; ... 10 more ...; updatedAt?: string | undefined; }' and 'WeddingDTO | null' are incompatible.
+      The types of 'eventType' are incompatible between these types.
+        Type 'string | undefined' is not assignable to type 'string'.
+          Type 'undefined' is not assignable to type 'string'.
+src/app/host/weddings/[id]/page.tsx(1310,34): error TS18047: 'prev' is possibly 'null'.
+src/app/host/weddings/[id]/page.tsx(1310,39): error TS2339: Property 'notifications' does not exist on type 'WeddingDTO'.
+src/app/host/weddings/[id]/page.tsx(1329,12): error TS2367: This comparison appears to be unintentional because the types 'HostTab' and '"celebration"' have no overlap.
+src/app/host/weddings/[id]/page.tsx(1332,37): error TS2322: Type '{ weddingId: string; }' is not assignable to type 'IntrinsicAttributes & { slugOrId: string; embedded?: boolean | undefined; }'.
+  Property 'weddingId' does not exist on type 'IntrinsicAttributes & { slugOrId: string; embedded?: boolean | undefined; }'.
+src/app/host/weddings/[id]/page.tsx(1335,12): error TS2367: This comparison appears to be unintentional because the types 'HostTab' and '"chat"' have no overlap.
