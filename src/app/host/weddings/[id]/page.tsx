@@ -3,6 +3,7 @@ import MobileEventNav, { HostTab } from "@/components/MobileEventNav";
 import ContactImport from "@/components/guests/ContactImport";
 import GuestInvitationActions from "@/components/GuestInvitationActions";
 import WhatsAppInvitations from "@/components/WhatsAppInvitations";
+import ChatBot from "/components/ChatBot";
 import EventCreatedCelebration from "@/components/EventCreatedCelebration";
 import EventSetupForm, { MediaPreview } from "@/components/EventSetupForm";
 import InviteProgressTracker from "@/components/guests/InviteProgressTracker";
