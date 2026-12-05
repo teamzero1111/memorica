@@ -272,14 +272,16 @@ function buildMcpState(
 }
 
 /**
- * MCP Guidance - main entry point
- * Uses rule-based guidance (Gemini package not available in npm registry)
- * Automatically falls back to rule-based mode - no API key required
+ * Gets AI-powered guidance for event setup chatbot.
+ * Uses rule-based guidance (Gemini package not available in npm registry).
+ * Automatically falls back to rule-based mode - no API key required.
+ * 
+ * @deprecated Use getMcpGuidance instead. Kept for backward compatibility.
  */
-export async function getMcpGuidance(
+export async function getChatbotGuidance(
   weddingId: string,
   userMessage: string,
-  userId?: string
+  extraContext: { eventType?: string; moodTheme?: string; venue?: string; date?: string; endDate?: string; description?: string; setup?: any } = {}
 ): Promise<{ text: string; type: "guidance" | "status" }> {
   try {
     // Fetch wedding data via API
