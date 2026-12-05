@@ -5,7 +5,7 @@ Each guest’s **Share invitation** button opens **Invitation Card & Share → S
 ## Current scope
 
 - Sends an approved text template containing the guest name, selected event title and personal invitation URL. The selected image/video/PDF card is shown on that URL, not attached to the WhatsApp message.
-- Server checks the signed-in event owner, configured sender account allowlist, complete event details, valid phone with country code, and selected invitation.
+- Server checks a verified Google account and server-enforced event organizer permissions, complete event details, valid phone with country code, and selected invitation.
 - Records consent confirmation, recipient and send result in `WhatsAppInvitation`.
 - Prevents duplicate sends per guest and invitation. Explicit Meta failures can be retried; ambiguous network failures remain unconfirmed and cannot be blindly resent.
 - “Accepted” means Meta accepted the request, not delivered or read. Delivery webhooks, bulk sending, inbound replies and WhatsApp login OTPs are not implemented in this step.
@@ -21,8 +21,6 @@ WHATSAPP_ACCESS_TOKEN="your token"
 WHATSAPP_API_VERSION="v25.0"
 WHATSAPP_INVITATION_TEMPLATE="memorica_event_invitation"
 WHATSAPP_TEMPLATE_LANGUAGE="en_US"
-WHATSAPP_HOST_USER_IDS="the authorized Memorica user's database ID"
-WHATSAPP_HOST_EMAILS="the authorized host's Google login email"
 MEMORICA_PUBLIC_URL="https://your-memorica-hostname.example"
 ```
 
@@ -30,9 +28,12 @@ The version above matches this app's Meta test console at setup time. Use an API
 
 The public URL must serve this same Memorica deployment and its database/media. A localhost address will not work on guests' phones. Do not point it to an unrelated deployment or expose a development server without reviewing its authentication first.
 
-For temporary SQLite, prefer `WHATSAPP_HOST_EMAILS`: an exact verified Google login email stays stable when database user IDs reset. Email authorization requires a verified Google-linked account and organizer permissions for the event. Existing `WHATSAPP_HOST_USER_IDS` entries continue to work. These settings never authorize guests or trigger a send.
-
-The allowlist authorizes specific Memorica accounts to use the shared Meta sender. Obtain the user's ID from the local User record. Do not enter their phone number in this field.
+Every verified Google user who owns or co-manages an event can send its invitations.
+Ordinary guests, unauthenticated users, pending accounts and non-Google-linked
+accounts are blocked server-side. `WHATSAPP_HOST_USER_IDS` and
+`WHATSAPP_HOST_EMAILS` are no longer read; existing values can be removed but do
+not block sending. Meta credentials and the approved template are configured once
+for the app. Adding hosts does not require an environment change or redeployment.
 
 ## Meta setup
 
@@ -44,7 +45,7 @@ The allowlist authorizes specific Memorica accounts to use the shared Meta sende
    `Hi {{1}}, you're invited to {{2}}. View your invitation and RSVP: {{3}}`
 
    Template category and approval are determined by Meta. Set its exact approved name and language in `.env`. Generic sample templates such as order confirmations do not match this contract.
-5. Configure a reachable HTTPS Memorica URL and the authorized host ID, restart, then refresh the connection panel.
+5. Configure a reachable HTTPS Memorica URL, restart the server, then refresh the connection panel.
 6. Use a test guest who has agreed to receive the invitation. Review the exact recipient and card before pressing Send.
 
 Meta's test number is for approved test recipients. Production requires your sender setup and appropriate Meta permissions. No account settings, tokens, templates or messages are created automatically by this code.

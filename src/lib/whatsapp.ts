@@ -8,9 +8,6 @@ export function whatsappConfig() {
   const version = process.env.WHATSAPP_API_VERSION || "v25.0";
   const template = process.env.WHATSAPP_INVITATION_TEMPLATE || "";
   const language = process.env.WHATSAPP_TEMPLATE_LANGUAGE || "en_US";
-  const hostIds = (process.env.WHATSAPP_HOST_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
-  const hostEmails = (process.env.WHATSAPP_HOST_EMAILS || "").split(",")
-    .map(value => value.trim().toLowerCase()).filter(value => validEmail(value));
   let origin = "";
   try {
     const url = new URL(process.env.MEMORICA_PUBLIC_URL || "");
@@ -20,14 +17,13 @@ export function whatsappConfig() {
     !token && "Meta access token", !/^\d+$/.test(phoneNumberId) && "Phone Number ID",
     !/^v\d+\.0$/.test(version) && "API version", !/^[a-z0-9_]+$/.test(template) && "approved invitation template",
     !/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language) && "template language",
-    !origin && "public HTTPS Memorica address", !hostIds.length && !hostEmails.length && "authorized sending account",
+    !origin && "public HTTPS Memorica address",
   ].filter(Boolean) as string[];
-  return {token,phoneNumberId,version,template,language,hostIds,hostEmails,origin,missing,weddingTemplate:template === "memorica_wedding_celebration"};
+  return {token,phoneNumberId,version,template,language,origin,missing,weddingTemplate:template === "memorica_wedding_celebration"};
 }
-export function whatsappHostAuthorized(user: Pick<UserDTO,"id"|"email"|"googleSub"|"accountStatus">, config = whatsappConfig()) {
-  if (config.hostIds.includes(user.id)) return true;
-  return user.accountStatus === "verified" && Boolean(user.googleSub) && Boolean(user.email) &&
-    config.hostEmails.includes(user.email!.trim().toLowerCase());
+export function whatsappHostAuthorized(user: Pick<UserDTO,"email"|"googleSub"|"accountStatus">, canManageEvent: boolean) {
+  return canManageEvent && user.accountStatus === "verified" && Boolean(user.googleSub?.trim()) &&
+    typeof user.email === "string" && validEmail(user.email);
 }
 export function invitationPayload(input: {phone:string;name:string;title:string;url:string;groomName?:string;brideName?:string}, config = whatsappConfig()) {
   const phone = validateIdentifier(input.phone, "phone").slice(1);

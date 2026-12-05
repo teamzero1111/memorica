@@ -12,27 +12,24 @@ async function accessFor(id:string) {
   const user = await getAuthenticatedUserFromCookies();
   if (!user) return null;
   const access = await getWeddingAccess(id,user.id);
-  return access.canManage && access.wedding ? {user,wedding:access.wedding} : null;
+  return whatsappHostAuthorized(user, access.canManage) && access.wedding ? {user,wedding:access.wedding} : null;
 }
 export async function GET(_req:NextRequest,{params}:{params:{id:string}}) {
   const access = await accessFor(params.id);
-  if (!access) return NextResponse.json({error:"Only the event owner can view WhatsApp settings."},{status:403});
+  if (!access) return NextResponse.json({error:"A verified event organizer account is required."},{status:403});
   const config = whatsappConfig();
-  const enabled = whatsappHostAuthorized(access.user, config);
-  const connectionReady = !config.missing.length && enabled;
-  const connectionMissing = enabled
-    ? config.missing
-    : [...config.missing.filter(m => m !== "authorized sending account"), "authorization for this sending account"];
+  const connectionReady = !config.missing.length;
+  const connectionMissing = config.missing;
   const weddingMissing = config.weddingTemplate ? (access.wedding.eventType !== "Wedding" ? ["a wedding event for the configured template"] : !access.wedding.setup.groomName.trim() || !access.wedding.setup.brideName.trim() ? ["groom and bride names in event details"] : []) : [];
   const missing = [...connectionMissing,...weddingMissing];
   const deliveries = await prisma.whatsAppInvitation.findMany({where:{guest:{weddingId:access.wedding.id}},select:{guestId:true,invitationKey:true,status:true,error:true,updatedAt:true}});
-  return NextResponse.json({testRecipients:whatsappTestRecipients(),weddingTemplate:config.weddingTemplate,connectionReady,connectionMissing,weddingMissing,ready:!missing.length && enabled,missing,deliveries});
+  return NextResponse.json({testRecipients:whatsappTestRecipients(),weddingTemplate:config.weddingTemplate,connectionReady,connectionMissing,weddingMissing,ready:!missing.length,missing,deliveries});
 }
 export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
   const access = await accessFor(params.id);
-  if (!access) return NextResponse.json({error:"Only the event owner can send invitations."},{status:403});
+  if (!access) return NextResponse.json({error:"A verified event organizer account is required to send invitations."},{status:403});
   const config = whatsappConfig();
-  if (config.missing.length || !whatsappHostAuthorized(access.user, config)) return NextResponse.json({error:"WhatsApp sending is not configured for this account yet."},{status:503});
+  if (config.missing.length) return NextResponse.json({error:"The app’s WhatsApp sender setup is incomplete."},{status:503});
   if (missingEventDetails(access.wedding).length) return NextResponse.json({error:"Complete the event and invitation details first."},{status:400});
   if (config.weddingTemplate && (access.wedding.eventType !== "Wedding" || !access.wedding.setup.groomName.trim() || !access.wedding.setup.brideName.trim())) return NextResponse.json({error:"This template requires a wedding event with groom and bride names saved in event details."},{status:400});
   try {
