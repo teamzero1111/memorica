@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
       venue: wedding.venue,
       date: Object.keys(wedding).find((k: string) => k.includes("date")) ? String(wedding.date).slice(0, 10) : "",
       endDate: wedding.endDate ? String(wedding.endDate).slice(0, 10) : undefined,
-      description: wedding.description,
+      description: wedding.description || undefined,
       setup: {
         groomName: setup.groomName,
         brideName: setup.brideName,
