@@ -83,7 +83,7 @@ function buildMcpState(
     id: g.id,
     name: g.name,
     phoneLast4: g.phone?.slice(-4) || "—",
-    email: g.email,
+    email: g.email ?? undefined,
     guestGroup: g.guestGroup,
     partySize: g.partySize || 1,
     inviteToken: g.inviteToken || "",
@@ -109,9 +109,9 @@ function buildMcpState(
     eventTitle: wedding.eventTitle,
     coupleNames: wedding.coupleNames,
     date: wedding.date?.slice(0, 10) || "",
-    endDate: wedding.endDate?.slice(0, 10),
+    endDate: wedding.endDate?.slice(0, 10) ?? undefined,
     venue: wedding.venue || "",
-    description: wedding.description,
+    description: wedding.description ?? undefined,
 
     setup: {
       groomName: setup.groomName,
@@ -238,7 +238,7 @@ export async function getMcpGuidance(
         moodTheme: "emerald",
         eventTitle: "Celebration",
         date: new Date().toISOString().slice(0, 10),
-        endDate: null,
+        endDate: undefined,
         venue: "",
         setup: {
           groomName: "",
@@ -316,7 +316,7 @@ Current event state:
 - Venue: ${wedding.venue}
 - Date: ${wedding.date} - ${wedding.endDate || "single day"}
 - Setup: groom="${wedding.setup.groomName}", bride="${wedding.setup.brideName}", ${wedding.setup.subEvents.length} subEvents, mode=${wedding.setup.invitationMode}
-- Guests: ${guests.length} total, ${invitedCount} invited, ${attendingCount} attending
+- Guests: ${guests.length} total, ${guests.filter((g) => g.invitationStatus !== "not_shared").length} invited, ${guests.filter((g) => g.rsvpStatus === "yes").length} attending
 - Role: ${access.detailedRole}
 - Missing: ${missingEventDetails(wedding).join(", ")}
 
@@ -376,7 +376,7 @@ IMPORTANT: All write operations must be grounded in verified RBAC. Never suggest
       moodTheme: "emerald",
       eventTitle: "Celebration",
       date: new Date().toISOString().slice(0, 10),
-      endDate: null,
+      endDate: undefined,
       venue: "",
       setup: {
         groomName: "",
@@ -420,7 +420,7 @@ export async function executeMcpAction(
   },
   weddingId: string,
   userId: string
-): Promise<{ success: boolean; data: any; error?: string }> {
+): Promise<{ success: boolean; data?: unknown; error?: string }> {
   // RBAC check
   const access = await getWeddingAccess(weddingId, userId);
   if (!access.wedding) {
@@ -428,12 +428,11 @@ export async function executeMcpAction(
   }
 
   const role = access.detailedRole;
-  const canRole = {
-    owner: true,
-    co_admin: ["co_admin", "owner"].includes(action.type.split("_")[1] ?? ""),
-    close_family: ["family_poll", "family_task"].includes(action.type),
-    guest: ["rsvp"].includes(action.type),
-  }[role] || false;
+  const canRole =
+    role === "owner" ||
+    (role === "co_admin" && ["add_guest", "update_setup", "send_whatsapp", "resolve_conflict", "budget_item", "family_poll", "family_task", "social_post"].includes(action.type)) ||
+    (role === "close_family" && ["family_poll", "family_task", "social_post"].includes(action.type)) ||
+    (role === "guest" && action.type === "rsvp");
 
   if (!canRole && action.type !== "rsvp") {
     return { success: false, error: "Insufficient permissions for this action" };
@@ -530,8 +529,12 @@ export async function executeMcpAction(
       }
 
       case "budget_item": {
+        const method = action.payload.method;
+        if (method !== "POST" && method !== "PATCH" && method !== "DELETE") {
+          throw new Error("Invalid budget update method");
+        }
         const res = await fetch(`/api/weddings/${weddingId}/budget`, {
-          method: action.payload.method,
+          method,
           credentials: "same-origin",
           headers: {
             "Content-Type": "application/json",

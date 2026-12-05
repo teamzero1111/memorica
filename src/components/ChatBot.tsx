@@ -20,7 +20,6 @@ import {
   Heart,
   Sparkles,
 } from "lucide-react";
-import { format } from "date-fns";
 
 type BotMessage = {
   id: string;
@@ -50,6 +49,7 @@ type McpResponse = {
   text: string;
   type: "guidance" | "status" | "action";
   action?: McpAction;
+  error?: string;
 };
 
 type ChatbotStep = "couple" | "ceremonies" | "invitation" | "guests" | "budget" | "family" | "social";
@@ -330,7 +330,10 @@ export default function ChatBot({
                 >
                   <p className="text-sm line-clamp-4">{msg.text}</p>
                   <span className="text-[10px] text-stone-400">
-                    {format(new Date(msg.timestamp), "HH:mm")}
+                    {new Intl.DateTimeFormat(undefined, {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    }).format(new Date(msg.timestamp))}
                   </span>
                 </div>
                 {msg.role === "bot" && (
@@ -517,7 +520,6 @@ export default function ChatBot({
                 value={input}
                 placeholder="Type a message..."
                 rows={1}
-                maxRows={4}
                 disabled={isLoading}
                 className={`w-full rounded-xl border border-stone-300 px-3 py-2 text-sm focus:border-rose-600 focus:outline-none resize-none ${
                   isLoading ? "opacity-50 cursor-not-allowed" : ""
