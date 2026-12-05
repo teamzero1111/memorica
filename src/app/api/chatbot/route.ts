@@ -1,7 +1,7 @@
 import { getWeddingAccess } from "@/lib/db";
 import { missingEventDetails } from "@/lib/event-setup";
 import type { NextRequest } from "next/server";
-import { getChatbotGuidance } from "@/lib/gemini";
+import { getGeminiGuidance } from "@/lib/gemini";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
     // Get AI-powered guidance (Gemini or rule-based fallback)
     let guidance: { text: string; type: string };
     try {
-      guidance = await getChatbotGuidance(wedding.id, message, extraContext);
+      guidance = await getGeminiGuidance(wedding.id, message, extraContext);
     } catch (err) {
       // Fall back to rule-based if Gemini not configured
       guidance = {
