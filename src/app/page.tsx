@@ -30,6 +30,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
+import ChatBot from "@/components/ChatBot";
 
 export default function HomePage() {
   const router = useRouter();
@@ -1068,6 +1069,10 @@ export default function HomePage() {
           </div>
         </div>
       )}
+      <ChatBot
+        weddingId={hostedWeddings[0]?.id}
+        onCreateEvent={() => setCreateModalOpen(true)}
+      />
     </div>
   );
 }

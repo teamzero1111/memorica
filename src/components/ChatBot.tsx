@@ -56,10 +56,12 @@ type ChatbotStep = "couple" | "ceremonies" | "invitation" | "guests" | "budget" 
 
 export default function ChatBot({
   weddingId: weddingIdProp,
+  onCreateEvent,
 }: {
-  weddingId: string;
+  weddingId?: string;
+  onCreateEvent?: () => void;
 }) {
-  const [weddingId, setWeddingId] = useState(weddingIdProp);
+  const [weddingId, setWeddingId] = useState(weddingIdProp || "");
   const [user, setUser] = useState<any>(null);
   const [messages, setMessages] = useState<BotMessage[]>([]);
   const [input, setInput] = useState("");
@@ -106,7 +108,7 @@ export default function ChatBot({
         timestamp: new Date().toISOString(),
       },
     ]);
-    fetch(`/api/mcp/message`, {
+    fetch(`/api/mcp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ weddingId, message: "start" }),
@@ -143,10 +145,25 @@ export default function ChatBot({
       },
     ]);
     setInput("");
+
+    if (!weddingId) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: String(Date.now()),
+          role: "bot",
+          text: "Let’s create your celebration event first. I’ll open the event setup for you.",
+          timestamp: new Date().toISOString(),
+        },
+      ]);
+      onCreateEvent?.();
+      return;
+    }
+
     setIsLoading(true);
 
     try {
-      const res = await fetch("/api/mcp/message", {
+      const res = await fetch("/api/mcp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
@@ -219,7 +236,7 @@ export default function ChatBot({
     ]);
 
     try {
-      const res = await fetch("/api/mcp/message", {
+      const res = await fetch("/api/mcp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
@@ -278,271 +295,137 @@ export default function ChatBot({
   };
 
   return (
-    <div className="fixed bottom-6 right-6 sm:bottom-10 sm:right-6 z-[999] flex flex-col gap-2">
-      {/* Chat toggle button */}
-      <button
-        onClick={() => setIsConnected((prev) => !prev)}
-        className={`rounded-2xl bg-rose-700 px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-800 transition ${
-          isConnected ? "bg-emerald-600 text-white" : "bg-rose-700 text-white"
-        }`}
-        aria-label={isConnected ? "Minimize chat" : "Open chat assistant"}
-      >
-        {isConnected ? "↤" : "💬"}
-        <span className="hidden sm:inline">Memorica Assistant</span>
-      </button>
-
-      {/* Chat panel */}
+    <>
       {isConnected && (
         <div
-          className="fixed bottom-0 right-6 sm:right-8 w-80 sm:w-[360px] max-h-[80vh] bg-white rounded-3xl border border-rose-100 shadow-2xl overflow-hidden z-[99] flex flex-col"
+          className="fixed inset-0 z-[998] flex items-end justify-end bg-stone-950/20 backdrop-blur-[2px] sm:items-end sm:p-5"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.currentTarget === event.target) setIsConnected(false);
+          }}
         >
-          {/* Header */}
-          <div className="p-4 sm:p-5 border-b border-rose-100">
-            <div className="flex items-center justify-between">
-              <h3 className="font-serif text-xl font-bold text-stone-900">
-                Memorica Assistant
-              </h3>
-              <button
-                onClick={() => setIsConnected(false)}
-                className="rounded-lg p-1.5 text-stone-400 hover:text-stone-600 transition"
-                aria-label="Close assistant"
-              >
-                ✕
-              </button>
-            </div>
-          </div>
-
-          {/* Messages area */}
-          <div
-            className="flex-1 overflow-y-auto p-4 sm:p-5 scrollbar-thin scrollbar-emerald-400"
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label="Memorica celebration assistant"
+            className="flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-[28px] border border-emerald-100 bg-white shadow-[0_-12px_50px_rgba(6,78,59,0.16)] sm:mb-16 sm:max-h-[680px] sm:w-[390px] sm:rounded-[28px]"
           >
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex ${msg.role === "user" ? "items-end" : "items-start"} gap-3 mb-3`}
-              >
-                <div
-                  className={`max-w-70 px-3 py-1.5 rounded-xl ${
-                    msg.role === "user"
-                      ? "bg-rose-700 text-white"
-                      : "bg-stone-100 text-stone-900"
-                  }`}
-                >
-                  <p className="text-sm line-clamp-4">{msg.text}</p>
-                  <span className="text-[10px] text-stone-400">
-                    {new Intl.DateTimeFormat(undefined, {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    }).format(new Date(msg.timestamp))}
+            <header className="relative overflow-hidden border-b border-emerald-100 bg-gradient-to-br from-emerald-950 via-emerald-900 to-emerald-700 px-5 pb-4 pt-5 text-white">
+              <div className="mb-4 h-1 w-10 rounded-full bg-white/35 sm:hidden mx-auto" />
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/20 bg-white/10">
+                    <Sparkles className="h-5 w-5 text-amber-300" />
                   </span>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-100">Planning copilot</p>
+                    <h3 className="font-serif text-xl font-bold">Memorica Assistant</h3>
+                  </div>
                 </div>
-                {msg.role === "bot" && (
-                  <MessageCircle
-                    className="h-5 w-5 mt-0.5 self-start rounded-bg bg-emerald-100 text-emerald-600"
-                  />
-                )}
-                {msg.role === "user" && (
-                  <MessageSquare
-                    className="h-5 w-5 mt-0.5 self-end rounded-bg bg-rose-600 text-rose-200"
-                  />
-                )}
+                <button
+                  type="button"
+                  onClick={() => setIsConnected(false)}
+                  className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white hover:bg-white/20"
+                  aria-label="Close assistant"
+                >
+                  <X className="h-5 w-5" />
+                </button>
               </div>
-            ))}
-            {isLoading && (
-              <div className="flex items-end pt-3">
+            </header>
+
+            {!weddingId && (
+              <div className="border-b border-emerald-100 bg-emerald-50/70 p-3">
+                <button
+                  type="button"
+                  onClick={onCreateEvent}
+                  className="flex w-full items-center justify-between rounded-2xl bg-white px-4 py-3 text-left shadow-sm border border-emerald-100"
+                >
+                  <span>
+                    <span className="block text-xs font-bold text-emerald-900">Start planning</span>
+                    <span className="block text-[11px] text-stone-500">Create a celebration event</span>
+                  </span>
+                  <Plus className="h-5 w-5 text-emerald-700" />
+                </button>
+              </div>
+            )}
+
+            <div className="min-h-[210px] flex-1 overflow-y-auto bg-[#fcfdfb] p-4 sm:p-5">
+              {messages.length === 0 && (
+                <div className="rounded-2xl border border-emerald-100 bg-white p-4 text-sm leading-relaxed text-stone-700 shadow-sm">
+                  <span className="mb-2 flex items-center gap-2 text-xs font-bold text-emerald-800">
+                    <Sparkles className="h-4 w-4" /> Your celebration copilot
+                  </span>
+                  {weddingId
+                    ? "Ask me about event setup, guests, invitations, budget, family planning, social updates, or the next step."
+                    : "Create an event first, then I can guide setup, guests, invitations, RSVPs, family planning, finance, and vendors."}
+                </div>
+              )}
+              {messages.map((msg) => (
+                <div key={msg.id} className={`mb-3 flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
+                  <div className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 ${msg.role === "user" ? "rounded-br-md bg-emerald-700 text-white" : "rounded-bl-md border border-stone-200 bg-white text-stone-800 shadow-sm"}`}>
+                    <p className="text-sm leading-relaxed">{msg.text}</p>
+                    <span className={`mt-1 block text-[9px] ${msg.role === "user" ? "text-emerald-100" : "text-stone-400"}`}>
+                      {new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(msg.timestamp))}
+                    </span>
+                  </div>
+                </div>
+              ))}
+              {isLoading && (
+                <div className="flex items-center gap-2 rounded-xl text-xs text-stone-500">
+                  <Loader2 className="h-4 w-4 animate-spin text-emerald-700" /> Preparing your next step...
+                </div>
+              )}
+            </div>
+
+            {showActionSheet && (
+              <div className="border-t border-emerald-100 bg-emerald-50/70 p-4">
+                <h4 className="mb-1 font-serif text-base font-bold text-stone-900">{getActionLabel(showActionSheet)}</h4>
+                <p className="hidden">{getActionDescription(showActionSheet)}</p>
+                <p className="mb-3 text-xs text-stone-600">Review and confirm this event action.</p>
                 <div className="flex gap-2">
-      <Loader2 className="h-4 w-4 animate-spin" />
-      <span className="text-[10px] text-stone-400">Assistant thinking...</span>
+                  <button type="button" onClick={() => setShowActionSheet(null)} className="flex-1 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-xs font-semibold text-stone-700">Cancel</button>
+                  <button type="button" onClick={() => handleAction(showActionSheet, actionSheetData)} className="flex-1 rounded-xl bg-emerald-700 px-3 py-2.5 text-xs font-semibold text-white">Confirm</button>
                 </div>
               </div>
             )}
-          </div>
 
-          {/* Action sheet - appears when MCP suggests an action */}
-          {showActionSheet && (
-            <div
-              className="p-4 sm:p-5 border-t border-rose-100 bg-rose-50/50"
-            >
-              <h4 className="font-semibold text-stone-900 mb-3">
-                {getActionLabel(showActionSheet)}
-              </h4>
-              <p className="text-xs text-stone-500 mb-4">
-                {getActionDescription(showActionSheet)}
-              </p>
-              <div className="grid grid-cols-2 gap-3">
-                {/* Cancel button */}
-                <button
-                  type="button"
-                  onClick={() => setShowActionSheet(null)}
-                  className="col-span-2 rounded-xl bg-stone-200 px-4 py-2 text-sm text-stone-700 hover:bg-stone-300 transition"
-                >
-                  Cancel
+            <form onSubmit={sendMessage} className="border-t border-stone-200 bg-white p-3 sm:p-4">
+              <div className="flex items-end gap-2 rounded-2xl border border-stone-200 bg-stone-50 p-1.5 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-100">
+                <textarea
+                  onChange={(e) => setInput(e.target.value)}
+                  value={input}
+                  placeholder={weddingId ? "Ask about your event..." : "Type create event to begin..."}
+                  rows={1}
+                  disabled={isLoading}
+                  className="max-h-28 min-h-11 flex-1 resize-none border-0 bg-transparent px-3 py-2 text-sm leading-6 outline-none"
+                  ref={inputRef}
+                  aria-label="Message assistant"
+                />
+                <button type="submit" disabled={isLoading || !input.trim() || (!weddingId && !onCreateEvent)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-sm disabled:opacity-40" aria-label="Send message">
+                  <Mail className="h-4 w-4 rotate-[-25deg]" />
                 </button>
-                {/* Execute button - varies by action type */}
-                {showActionSheet === "add_guest" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAction(
-                        "add_guest",
-                        actionSheetData as Record<string, unknown>
-                      )
-                    }
-                    className="col-span-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 transition"
-                  >
-                    Add Guest
-                  </button>
-                )}
-                {showActionSheet === "update_setup" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAction(
-                        "update_setup",
-                        actionSheetData as Record<string, unknown>
-                      )
-                    }
-                    className="col-span-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 transition"
-                  >
-                    Update Setup
-                  </button>
-                )}
-                {showActionSheet === "send_whatsapp" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAction(
-                        "send_whatsapp",
-                        actionSheetData as Record<string, unknown>
-                      )
-                    }
-                    className="col-span-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 transition"
-                  >
-                    Send WhatsApp Invitation
-                  </button>
-                )}
-                {showActionSheet === "resolve_conflict" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAction(
-                        "resolve_conflict",
-                        actionSheetData as Record<string, unknown>
-                      )
-                    }
-                    className="col-span-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 transition"
-                  >
-                    Resolve Conflict
-                  </button>
-                )}
-                {showActionSheet === "budget_item" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAction(
-                        "budget_item",
-                        actionSheetData as Record<string, unknown>
-                      )
-                    }
-                    className="col-span-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 transition"
-                  >
-                    Add Budget Item
-                  </button>
-                )}
-                {showActionSheet === "family_poll" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAction(
-                        "family_poll",
-                        actionSheetData as Record<string, unknown>
-                      )
-                    }
-                    className="col-span-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 transition"
-                  >
-                    Create Family Poll
-                  </button>
-                )}
-                {showActionSheet === "family_task" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAction(
-                        "family_task",
-                        actionSheetData as Record<string, unknown>
-                      )
-                    }
-                    className="col-span-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 transition"
-                  >
-                    Create Family Task
-                  </button>
-                )}
-                {showActionSheet === "social_post" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAction(
-                        "social_post",
-                        actionSheetData as Record<string, unknown>
-                      )
-                    }
-                    className="col-span-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 transition"
-                  >
-                    Create Post
-                  </button>
-                )}
-                {showActionSheet === "rsvp" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAction(
-                        "rsvp",
-                        actionSheetData as Record<string, unknown>
-                      )
-                    }
-                    className="col-span-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 transition"
-                  >
-                    Submit RSVP
-                  </button>
-                )}
               </div>
-            </div>
-          )}
-
-          {/* Input area */}
-          <form
-            onSubmit={sendMessage}
-            className="p-4 sm:p-5 border-t border-rose-100 bg-white/50"
-          >
-            <div className="flex gap-2">
-              <textarea
-                onChange={(e) => setInput(e.target.value)}
-                value={input}
-                placeholder="Type a message..."
-                rows={1}
-                disabled={isLoading}
-                className={`w-full rounded-xl border border-stone-300 px-3 py-2 text-sm focus:border-rose-600 focus:outline-none resize-none ${
-                  isLoading ? "opacity-50 cursor-not-allowed" : ""
-                }`}
-                ref={inputRef}
-                aria-label="Message assistant"
-                required
-              />
-              <button
-                type="submit"
-                disabled={isLoading || !input.trim()}
-                className={`rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-rose-800 transition ${
-                  isLoading ? "opacity-50 cursor-not-allowed" : ""
-                }`}
-                aria-disabled={isLoading}
-              >
-                Send
-              </button>
-            </div>
-          </form>
+            </form>
+          </section>
         </div>
       )}
-    </div>
+
+      <button
+        type="button"
+        onClick={() => setIsConnected((prev) => !prev)}
+        className="fixed bottom-[calc(78px+env(safe-area-inset-bottom))] right-4 z-[997] flex min-h-14 items-center gap-2.5 rounded-full border border-emerald-200 bg-emerald-950 px-4 py-3 text-white shadow-[0_12px_30px_rgba(6,78,59,0.28)] sm:bottom-5 sm:right-5"
+        aria-label={isConnected ? "Close Memorica Assistant" : "Open Memorica Assistant"}
+        aria-expanded={isConnected}
+      >
+        <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-white/10">
+          {isConnected ? <X className="h-4 w-4" /> : <Sparkles className="h-4 w-4 text-amber-300" />}
+        </span>
+        <span className="text-left">
+          <span className="block text-[9px] font-bold uppercase tracking-[0.16em] text-emerald-200">Memorica</span>
+          <span className="block text-xs font-bold">Ask Assistant</span>
+        </span>
+      </button>
+    </>
   );
 }
 
