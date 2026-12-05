@@ -189,6 +189,16 @@ function loadTs(file) {
     });
     assert.equal(updatedWedding.coupleNames, "Aarav & Diya");
 
+    // Organizers can explicitly correct an event type for the wedding template.
+    const birthday = await createWedding({ownerUserId:owner.id,eventType:"Birthday",eventTitle:"Type correction test",date:"2026-12-15",endDate:"2026-12-15",venue:"Test venue"});
+    await assert.rejects(updateWedding(birthday.id,guestUser.id,{eventType:"Wedding"}),/Forbidden/);
+    await assert.rejects(updateWedding(birthday.id,owner.id,{eventType:"Unknown"}),/valid event type/);
+    const corrected = await updateWedding(birthday.id,owner.id,{eventType:"Wedding",groomName:"Aarav",brideName:"Diya"});
+    assert.equal(corrected.eventType,"Wedding");
+    assert.equal(corrected.coupleNames,"Aarav & Diya");
+    assert.equal(corrected.setup.groomName,"Aarav");
+    await prisma.wedding.delete({where:{id:birthday.id}});
+
     // 3. Pending Co-Admin & Close Family role invites auto-activate on later sign-in
     const coAdminInvite = await inviteEventMember({
       weddingId: wedding.id,

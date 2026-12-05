@@ -22,12 +22,15 @@ WHATSAPP_API_VERSION="v25.0"
 WHATSAPP_INVITATION_TEMPLATE="memorica_event_invitation"
 WHATSAPP_TEMPLATE_LANGUAGE="en_US"
 WHATSAPP_HOST_USER_IDS="the authorized Memorica user's database ID"
+WHATSAPP_HOST_EMAILS="the authorized host's Google login email"
 MEMORICA_PUBLIC_URL="https://your-memorica-hostname.example"
 ```
 
 The version above matches this app's Meta test console at setup time. Use an API version supported by your Meta app. Restart the server after changing configuration. The status endpoint exposes readiness and delivery states, never credentials.
 
 The public URL must serve this same Memorica deployment and its database/media. A localhost address will not work on guests' phones. Do not point it to an unrelated deployment or expose a development server without reviewing its authentication first.
+
+For temporary SQLite, prefer `WHATSAPP_HOST_EMAILS`: an exact verified Google login email stays stable when database user IDs reset. Email authorization requires a verified Google-linked account and organizer permissions for the event. Existing `WHATSAPP_HOST_USER_IDS` entries continue to work. These settings never authorize guests or trigger a send.
 
 The allowlist authorizes specific Memorica accounts to use the shared Meta sender. Obtain the user's ID from the local User record. Do not enter their phone number in this field.
 

@@ -4,7 +4,7 @@ import { getWeddingAccess } from "@/lib/db";
 import { invitationOptions, missingEventDetails } from "@/lib/event-setup";
 import { prisma } from "@/lib/prisma";
 import { validateIdentifier } from "@/lib/contact-validation";
-import { sendWhatsAppInvitation, whatsappConfig, WhatsAppSendError, whatsappTestRecipients } from "@/lib/whatsapp";
+import { sendWhatsAppInvitation, whatsappConfig, whatsappHostAuthorized, WhatsAppSendError, whatsappTestRecipients } from "@/lib/whatsapp";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -18,7 +18,7 @@ export async function GET(_req:NextRequest,{params}:{params:{id:string}}) {
   const access = await accessFor(params.id);
   if (!access) return NextResponse.json({error:"Only the event owner can view WhatsApp settings."},{status:403});
   const config = whatsappConfig();
-  const enabled = config.hostIds.includes(access.user.id);
+  const enabled = whatsappHostAuthorized(access.user, config);
   const connectionReady = !config.missing.length && enabled;
   const connectionMissing = enabled
     ? config.missing
@@ -32,7 +32,7 @@ export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
   const access = await accessFor(params.id);
   if (!access) return NextResponse.json({error:"Only the event owner can send invitations."},{status:403});
   const config = whatsappConfig();
-  if (config.missing.length || !config.hostIds.includes(access.user.id)) return NextResponse.json({error:"WhatsApp sending is not configured for this account yet."},{status:503});
+  if (config.missing.length || !whatsappHostAuthorized(access.user, config)) return NextResponse.json({error:"WhatsApp sending is not configured for this account yet."},{status:503});
   if (missingEventDetails(access.wedding).length) return NextResponse.json({error:"Complete the event and invitation details first."},{status:400});
   if (config.weddingTemplate && (access.wedding.eventType !== "Wedding" || !access.wedding.setup.groomName.trim() || !access.wedding.setup.brideName.trim())) return NextResponse.json({error:"This template requires a wedding event with groom and bride names saved in event details."},{status:400});
   try {

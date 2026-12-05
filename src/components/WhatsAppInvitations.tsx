@@ -39,6 +39,22 @@ export default function WhatsAppInvitations({wedding,guests,onSent,onWeddingUpda
     setConnection(data);
   },[wedding.id,wedding.eventType,wedding.setup.groomName,wedding.setup.brideName,user]);
   useEffect(()=>{refresh().catch(e=>{setNotice(e.message);setError(true);});},[refresh]);
+  async function useWeddingType() {
+    if (busy || savingNames) return;
+    setBusy(true);setNotice("");setError(false);
+    try {
+      const response = await fetch(`/api/weddings/${wedding.id}`, {
+        method:"PATCH",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({eventType:"Wedding"}),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not change the event type.");
+      onWeddingUpdated?.(data.wedding);
+      await refresh();
+      setNotice("Event type changed to Wedding. Complete the groom and bride names before sending.");
+    } catch (error) {setError(true);setNotice(error instanceof Error?error.message:"Could not change the event type.");}
+    finally {setBusy(false);}
+  }
   async function saveCoupleNames() {
     const cleanGroom = groomName.trim();
     const cleanBride = brideName.trim();
@@ -60,7 +76,7 @@ export default function WhatsAppInvitations({wedding,guests,onSent,onWeddingUpda
       if (!response.ok) throw new Error(data.error || "Could not save groom and bride names.");
       onWeddingUpdated?.(data.wedding);
       await refresh();
-      setNotice("Groom and bride names saved. You can now review and send the WhatsApp invitation.");
+      setNotice("Groom and bride names saved.");
     } catch(e) {setError(true);setNotice(e instanceof Error?e.message:"Could not save groom and bride names.");}
     finally {setSavingNames(false);}
   }
@@ -97,7 +113,7 @@ export default function WhatsAppInvitations({wedding,guests,onSent,onWeddingUpda
     <h2 className="font-serif text-xl font-bold">Send through Memorica WhatsApp</h2>
     <p className="text-sm text-stone-600">Send a personal invitation directly from Memorica’s business number. The message links to your selected event or sub-event card.</p>
     {!connection ? <p className="text-sm">Checking WhatsApp connection…</p> : !serverReady ? <div className="rounded-xl bg-amber-50 p-4 text-sm"><strong>Connection setup needed</strong><p className="mt-1">Still needed: {serverMissing.join(", ")}. Sending will be available after these settings are complete.</p></div> : <p className="text-sm text-emerald-700">WhatsApp is configured for this account.</p>}
-    {connection && needsWeddingEventType && <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm"><strong>Wedding event required</strong><p className="mt-1">The configured WhatsApp template is only for Wedding events. Use the regular <strong>Open WhatsApp</strong> button below for other event types.</p></div>}
+    {connection && needsWeddingEventType && <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm"><strong>Wedding event required</strong><p className="mt-1">The configured WhatsApp template is only for Wedding events. If this is a wedding, update its event type to use this template.</p>{onWeddingUpdated && <button type="button" disabled={busy||savingNames} onClick={useWeddingType} className="mt-3 min-h-11 rounded-xl bg-amber-900 px-4 py-2 font-semibold text-white disabled:opacity-40">Use Wedding event type</button>}</div>}
     {connection && needsCoupleNames && <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm space-y-3">
       <div><strong>Groom and bride names needed</strong><p className="mt-1 text-stone-700">The active WhatsApp wedding template requires separate groom and bride names (existing couple names “{wedding.coupleNames}” are not automatically split). Save both names below to enable sending.</p></div>
       <div className="grid sm:grid-cols-2 gap-3">

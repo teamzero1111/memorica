@@ -11,12 +11,28 @@ function load(file) {
   new Function('require','module','exports',code)(name=>name.startsWith('.')?load(path.resolve(path.dirname(filename),name+'.ts')):localRequire(name),module,module.exports);
   return module.exports;
 }
-const {whatsappConfig,invitationPayload,sendWhatsAppInvitation,sendWhatsAppSample} = load('src/lib/whatsapp.ts');
+const {whatsappConfig,whatsappHostAuthorized,invitationPayload,sendWhatsAppInvitation,sendWhatsAppSample} = load('src/lib/whatsapp.ts');
 (async()=>{
   for(const key of Object.keys(process.env)) if(key.startsWith('WHATSAPP_') || key==='MEMORICA_PUBLIC_URL') delete process.env[key];
   assert(whatsappConfig().missing.includes('Meta access token'));
   Object.assign(process.env,{WHATSAPP_ACCESS_TOKEN:'test-secret-not-real',WHATSAPP_PHONE_NUMBER_ID:'123456',WHATSAPP_API_VERSION:'v25.0',WHATSAPP_INVITATION_TEMPLATE:'memorica_event_invitation',WHATSAPP_TEMPLATE_LANGUAGE:'en_US',WHATSAPP_HOST_USER_IDS:'test-host',MEMORICA_PUBLIC_URL:'https://memorica.example'});
   assert.deepEqual(whatsappConfig().missing,[]);
+  const verifiedHost = {id:'new-database-id',email:'Host@Gmail.com',googleSub:'verified-google-sub',accountStatus:'verified'};
+  assert.equal(whatsappHostAuthorized(verifiedHost),false);
+  process.env.WHATSAPP_HOST_EMAILS=' host@gmail.com ';
+  process.env.WHATSAPP_HOST_USER_IDS='';
+  assert.deepEqual(whatsappConfig().missing,[]);
+  assert.equal(whatsappHostAuthorized(verifiedHost),true);
+  assert.equal(whatsappHostAuthorized({...verifiedHost,id:'another-id-after-reset'}),true);
+  assert.equal(whatsappHostAuthorized({...verifiedHost,googleSub:null}),false);
+  assert.equal(whatsappHostAuthorized({...verifiedHost,accountStatus:'pending'}),false);
+  assert.equal(whatsappHostAuthorized({...verifiedHost,email:'someoneelse@gmail.com'}),false);
+  process.env.WHATSAPP_HOST_EMAILS='*';
+  assert(whatsappConfig().missing.includes('authorized sending account'));
+  process.env.WHATSAPP_HOST_EMAILS='';
+  process.env.WHATSAPP_HOST_USER_IDS='test-host';
+  assert.equal(whatsappHostAuthorized({...verifiedHost,id:'test-host'}),true);
+
   const input = {phone:'+919876543210',name:'Test\nGuest',title:'Mehndi',url:'https://memorica.example/invite/test?invitation=mehndi'};
   const payload = invitationPayload(input);
   assert.equal(payload.to,'919876543210');

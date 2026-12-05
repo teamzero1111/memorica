@@ -802,6 +802,7 @@ export async function updateWedding(
   weddingId: string,
   actorUserId: string,
   updates: {
+    eventType?: string;
     setup?: unknown;
     moodTheme?: string;
     groomName?: string;
@@ -821,6 +822,7 @@ export async function updateWedding(
   );
 
   const dataToUpdate: {
+    eventType?: string;
     setupDetails?: string;
     moodTheme?: string;
     coupleNames?: string;
@@ -830,6 +832,13 @@ export async function updateWedding(
     venue?: string;
     description?: string | null;
   } = {};
+
+  if (updates.eventType !== undefined) {
+    if (typeof updates.eventType !== "string" || !EVENT_TYPES.includes(updates.eventType)) throw new Error("Choose a valid event type.");
+    if (updates.eventType === "Other" && !wedding.otherEventType.trim()) throw new Error("Name your event type first.");
+    dataToUpdate.eventType = updates.eventType;
+  }
+  const finalEventType = dataToUpdate.eventType || wedding.eventType;
 
   if (updates.moodTheme !== undefined) {
     dataToUpdate.moodTheme = normalizeEventMood(updates.moodTheme);
@@ -895,13 +904,13 @@ export async function updateWedding(
     if (setup.photos.some(photo => !photo.mime.startsWith("image/"))) throw new Error("Couple photos must be images.");
     validateSubEventDates(setup, finalStartDate, finalEndDate);
     dataToUpdate.setupDetails = JSON.stringify(setup);
-    if (wedding.eventType === "Wedding") dataToUpdate.coupleNames = [setup.groomName, setup.brideName].filter(Boolean).join(" & ");
+    if (finalEventType === "Wedding") dataToUpdate.coupleNames = [setup.groomName, setup.brideName].filter(Boolean).join(" & ");
   }
   if (updates.setup === undefined) {
     const setup = parseEventSetup(wedding.setupDetails);
-    if (updates.groomName !== undefined || updates.brideName !== undefined) {
+    if (updates.groomName !== undefined || updates.brideName !== undefined || updates.eventType !== undefined) {
       applyCoupleNameUpdates(setup, updates);
-      if (wedding.eventType === "Wedding") dataToUpdate.coupleNames = [setup.groomName, setup.brideName].filter(Boolean).join(" & ");
+      if (finalEventType === "Wedding") dataToUpdate.coupleNames = [setup.groomName, setup.brideName].filter(Boolean).join(" & ");
       dataToUpdate.setupDetails = JSON.stringify(setup);
     }
     validateSubEventDates(setup, finalStartDate, finalEndDate);
