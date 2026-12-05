@@ -637,7 +637,8 @@ export default function HostWeddingWorkspacePage() {
       )}
 
       <EventCreatedCelebration eventId={wedding.id} />
-      <MobileEventNav active={activeTab} ready={!missingEventDetails(wedding).length} onSelect={handleMobileTabSelect}/>
+      <MobileEventNav active={activeTab} ready={!missingEventDetails(wedding).length} onSelect={handleMobileTabSelect} />
+      <ChatBot weddingId={wedding.id} />
       {/* Header Banner */}
       <div className="event-hero rounded-3xl border border-rose-200 p-4 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
