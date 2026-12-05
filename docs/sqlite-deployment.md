@@ -1,3 +1,5 @@
+> Historical setup only: shared PostgreSQL was restored on December 5, 2026 to fix cross-instance session/event loss. This SQLite build is no longer active. See [PostgreSQL deployment](postgresql-deployment.md).
+
 # Temporary SQLite deployment
 
 At the owner's request, the December 2 PostgreSQL switch was reverted on

@@ -23,7 +23,7 @@ GOOGLE_CLIENT_ID=<web client ID>
 GOOGLE_CLIENT_SECRET=<private client secret>
 GOOGLE_REDIRECT_URI=https://memorica-gamma.vercel.app/api/auth/google/callback
 SESSION_SECRET=<existing strong random session secret, at least 32 characters>
-DATABASE_URL=file:./dev.db
+DATABASE_URL=<private PostgreSQL connection string>
 ```
 
 Do not prefix secrets with `NEXT_PUBLIC_`. Preserve an existing strong session secret; rotating it invalidates in-flight Google requests. Redeploy after setting variables. Until credentials are configured, the UI shows an unavailable message rather than offering a dummy login.
@@ -34,7 +34,7 @@ For local testing, set the same client ID and secret in ignored `.env` with `GOO
 
 The implementation uses a random state bound to a signed, HttpOnly, SameSite=Lax browser cookie, PKCE S256, a ten-minute flow lifetime, same-origin return paths, verified Google email/sub, timeouts and generic callback errors. It accepts Gmail and managed Workspace accounts, where Google is authoritative for the email address. Login does not grant an organizer role on an existing event.
 
-Existing accounts with the same verified Gmail/Workspace email retain their user record. A different Google subject cannot overwrite an existing Google binding. Phone-only accounts are not silently merged by a typed phone number. Arrange a verified account-linking/owner-transfer procedure before retiring access to their existing events. Accounts and sessions use SQLite again. Vercel instance storage is temporary: accounts, sessions and events can reset or differ across instances. Google sign-in still requires the same credentials and secure session configuration. See `docs/sqlite-deployment.md`.
+Existing accounts with the same verified Gmail/Workspace email retain their user record. A different Google subject cannot overwrite an existing Google binding. Phone-only accounts are not silently merged by a typed phone number. Arrange a verified account-linking/owner-transfer procedure before retiring access to their existing events. Accounts and sessions use shared PostgreSQL so login and event requests can reach different Vercel instances without losing their records. Apply the committed migrations before serving traffic. Temporary SQLite records are not automatically imported. See `docs/postgresql-deployment.md`.
 
 Test Google sign-in with a real configured client before deployment. Test cancelled consent, a second account, host event access, logout, and a phone-only legacy account. No live Google account is exercised by the mocked automated tests.
 

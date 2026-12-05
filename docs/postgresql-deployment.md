@@ -1,5 +1,3 @@
-> Archived configuration: PostgreSQL was reverted to temporary SQLite at the user’s request on December 5, 2026. These commands are no longer active. See [SQLite deployment](sqlite-deployment.md).
-
 # PostgreSQL deployment
 
 Memorica now uses PostgreSQL for development and production. The previous SQLite
@@ -70,7 +68,7 @@ node tests/media-upload.cjs
 Tests apply real migrations in unique `memorica_test_*` schemas and remove only
 those schemas. They never use the application's `DATABASE_URL`. Google responses
 are mocked; the login test performs actual PostgreSQL user/session writes and
-checks migration re-runs, account reuse, revocation and expiry.
+checks migration re-runs, account reuse, sessions and event ownership across independent server connections, shared revocation and expiry.
 
 ## Google sign-in readiness
 

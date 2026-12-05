@@ -83,7 +83,7 @@ All access rules **must be enforced server-side** (never trust client role hints
 - `src/components/` — Client UI components:
   - `AuthProvider.tsx`, `Navbar.tsx`, `MobileEventNav.tsx`, `EventSetupForm.tsx`, `WhatsAppInvitations.tsx`, `GuestInvitationActions.tsx`, `CountryPhoneInput.tsx`, `DateInput.tsx`, `EventCreatedCelebration.tsx`.
 - `src/lib/` — Shared & server logic:
-  - `prisma.ts` — Singleton `PrismaClient` (currently copies bundled `prisma/dev.db` to `/tmp/dev_v2.db` on Vercel).
+  - `prisma.ts` — Singleton `PrismaClient` connected to shared PostgreSQL via `DATABASE_URL`.
   - `auth.ts` — HMAC-SHA256 signed cookies (`wm_prod_session`, `wm_otp_challenge`, `wm_weddings_backup`), SHA-256 session tokens, OTP challenge creation/verification.
   - `db.ts` — DTO mappers, phone/email matching, `getWeddingAccess`, event/guest/RSVP/conflict/update/analytics domain functions.
   - `whatsapp.ts` — **Server-only** Meta WhatsApp Cloud API transport (never import in client components).
@@ -97,7 +97,7 @@ All access rules **must be enforced server-side** (never trust client role hints
 
 ## 4. Target Backend & Storage Architecture (Mandatory Direction)
 
-> **Known Current Limitation**: Production on Vercel currently uses SQLite copied to ephemeral `/tmp/dev_v2.db` with binary `EventAsset` blobs in SQLite and a signed cookie backup (`wm_weddings_backup`). Ephemeral `/tmp` SQLite **cannot** reliably persist multi-admin collaboration, social posts, polls, finance/booking records, or shared photo albums across serverless instances and deployments.
+> **Current Database**: Shared PostgreSQL via Prisma migrations. Temporary SQLite, bundled databases and browser-cookie record rehydration are retired. All server instances read the same users, sessions and events. `EventAsset` binary data remains in PostgreSQL until the separate object-storage migration. Do not reintroduce instance-local database fallbacks.
 
 ### Architectural Standards Going Forward
 1. **Persistent Relational Database — PostgreSQL (Prisma)**

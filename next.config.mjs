@@ -3,7 +3,7 @@ const nextConfig = {
   reactStrictMode: true,
   experimental: {
     outputFileTracingIncludes: {
-      "/**": ["./prisma/runtime.db", "./node_modules/.prisma/client/**"],
+      "/**": ["./node_modules/.prisma/client/**"],
     },
   },
 };

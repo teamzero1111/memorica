@@ -5,11 +5,11 @@
   "scripts": {
     "dev": "next dev",
     "postinstall": "prisma generate",
-    "build": "prisma generate && node scripts/prepare-sqlite.cjs && next build",
+    "build": "prisma generate && node scripts/migrate-deploy.cjs && next build",
     "start": "next start",
     "lint": "next lint",
     "db:studio": "prisma studio",
-    "db:push": "prisma db push"
+    "db:migrate": "node scripts/migrate-deploy.cjs"
   },
   "dependencies": {
     "@prisma/client": "5.22.0",
