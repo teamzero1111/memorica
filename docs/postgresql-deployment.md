@@ -28,10 +28,14 @@ to PostgreSQL; deploy this schema and regenerate the client too.
 The initial migration creates the current tables, indexes and foreign keys; it
 does not reset or drop any existing table. Re-running it is safe after Prisma
 records the completed migration. If the initial SQL was executed manually, the
-build handles Prisma's P3005 only when there is exactly one initial migration
-and a complete schema comparison reports no differences. It then records that
-migration as applied. Partial or different schemas are never automatically
-baselined, reset, or repaired; inspect the reported differences first.
+build handles Prisma's P3005 only when there is exactly one initial migration.
+If the schema is incomplete, it permits only missing-table, index, and foreign-key
+statements that exactly match the committed initial migration. Those additions
+run together in a PostgreSQL transaction. Duplicate values or orphan records
+cause a rollback; no rows are deleted to force constraints through. Column edits,
+removed objects, unexpected statements and other differences require manual review.
+Only after a fresh comparison reports no differences does the build record the
+initial migration as applied. It then verifies the runtime connection too.
 
 ## Existing SQLite data
 

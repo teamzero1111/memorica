@@ -2,6 +2,7 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { loadEnvConfig } = require("@next/env");
+const { additiveRepairSql } = require("./additive-schema.cjs");
 
 function migrationDatabaseUrl(env) {
   const runtimeUrl = env.DATABASE_URL?.trim();
@@ -21,25 +22,42 @@ function deployDatabase(env = process.env) {
   const migrationUrl = migrationDatabaseUrl(env);
   const schema = path.resolve("prisma/schema.prisma");
   const redact = text => (text || "").replace(/postgres(?:ql)?:\/\/[^\s<>"']+/g, "[private database connection]");
-  const run = (args, url) => {
+  const run = (args, url, input) => {
     const result = spawnSync(process.execPath, [require.resolve("prisma/build/index.js"), ...args], {
-      env: { ...env, DATABASE_URL: url }, encoding: "utf8",
+      env: { ...env, DATABASE_URL: url }, encoding: "utf8", input,
     });
     if (result.error) throw new Error("Could not run the database migration command.");
-    return { status: result.status, output: redact(result.stdout + result.stderr) };
+    return { status: result.status, stdout: result.stdout, output: redact(result.stdout + result.stderr) };
   };
   const diff = url => run(["migrate", "diff", "--from-schema-datasource", schema,
     "--to-schema-datamodel", schema, "--exit-code"], url);
 
   let migration = run(["migrate", "deploy"], migrationUrl);
-  // Adopt a manually executed initial SQL script only after checking the entire
-  // database schema. Never mark a partial or different schema as migrated.
+  // Finish only missing additive structures from the initial migration, then
+  // baseline only after verifying the complete schema. Never reset existing data.
   const initial = "20261202000000_initial_postgresql";
   const migrationDirs = fs.readdirSync(path.resolve("prisma/migrations"), { withFileTypes: true })
     .filter(entry => entry.isDirectory()).map(entry => entry.name);
   if (migration.status !== 0 && /\bP3005\b/.test(migration.output) &&
       migrationDirs.length === 1 && migrationDirs[0] === initial) {
-    const existing = diff(migrationUrl);
+    let existing = diff(migrationUrl);
+    if (existing.status === 2) {
+      const script = run(["migrate", "diff", "--from-schema-datasource", schema,
+        "--to-schema-datamodel", schema, "--script"], migrationUrl);
+      const initialSql = fs.readFileSync(path.resolve("prisma/migrations", initial, "migration.sql"), "utf8");
+      const repair = script.status === 0 ? additiveRepairSql(script.stdout, initialSql) : null;
+      if (repair) {
+        console.log("Completing missing tables, indexes and foreign keys in a transaction; existing records are preserved.");
+        const completed = run(["db", "execute", "--schema", schema, "--stdin"], migrationUrl, repair);
+        if (completed.status !== 0) {
+          console.error(completed.output);
+          throw new Error("Could not complete missing database structures. The repair was rolled back; existing records were not deleted. Review duplicate values or missing referenced records in the database.");
+        }
+        existing = diff(migrationUrl);
+      } else {
+        console.error("The existing schema needs changes beyond missing tables, indexes or foreign keys. Automatic repair was refused; manual review is required.");
+      }
+    }
     if (existing.status === 0) {
       console.log("Existing tables match the full initial migration; recording migration history.");
       const baseline = run(["migrate", "resolve", "--applied", initial], migrationUrl);
