@@ -36,18 +36,13 @@ export async function getGeminiGuidance(
   extraContext: { eventType?: string; moodTheme?: string; venue?: string; date?: string; endDate?: string; description?: string; setup?: any } = {}
 ): Promise<{ text: string; type: "guidance" | "status" }> {
   try {
-    // Try to import and use the new @google/genai SDK
-    // This SDK was released in May 2025 as the replacement for @google/generative-ai
-    let { GoogleGenAI }: { GoogleGenAI: any } = await import("@google/genai");
-    
+    // Use the Gemini REST API directly to avoid a runtime SDK/package dependency.
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       // No API key - fall back to rule-based mode
       return ruleBasedGuidanceFallback(weddingId, userMessage, extraContext);
     }
-    
-    const ai = new GoogleGenAI({ apiKey });
-    
+
     // Build the prompt with current event state
     const weddingRes = await fetch(`/api/weddings/${weddingId}`, {
       credentials: "same-origin",
@@ -80,12 +75,24 @@ export async function getGeminiGuidance(
     
     const prompt = `${systemPrompt}\n\nProvide guidance based on the user's message and current event state.`;
     
-    const result = await ai.models.generateContent({
-      model: "gemini-1.5-flash",
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
+    const result = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: "gemini-1.5-flash",
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+      }),
     });
     
-    const response = result.response.text();
+    if (!result.ok) {
+      throw new Error("Gemini API error: " + result.statusText);
+    }
+    
+    const json = await result.json();
+    const response = json.response?.[0]?.text;
     return { text: response, type: "guidance" };
   } catch (err) {
     // Any error (module not found, API key missing, API error) falls back to rule-based
