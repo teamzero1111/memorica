@@ -17,9 +17,9 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const user = await (await import("@/components/AuthProvider")).useAuth();
+    const { user: authUser } = await (await import("@/components/AuthProvider")).useAuth();
 
-    const access = await getWeddingAccess(weddingId, user?.id ?? null);
+    const access = await getWeddingAccess(weddingId, authUser?.id ?? null);
     if (!access.wedding) {
       return new Response(JSON.stringify({ error: "Wedding not found or access denied" }), {
         status: 403,
