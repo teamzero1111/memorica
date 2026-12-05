@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@prisma/client": "5.22.0",
-    "@google/genai": "^0.21.0",
+    "@google/genai": "^1.0.0",
     "libphonenumber-js": "^1.13.16",
     "lucide-react": "^0.446.0",
     "next": "14.2.15",
