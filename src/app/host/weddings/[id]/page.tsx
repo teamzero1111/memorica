@@ -1,4 +1,6 @@
 "use client";
+import { isVisibleHostTab } from "@/lib/event-navigation";
+import { guestInvitationStage } from "@/lib/guest-invitation-stage";
 import MobileEventNav, { HostTab } from "@/components/MobileEventNav";
 import ContactImport from "@/components/guests/ContactImport";
 import GuestInvitationActions from "@/components/GuestInvitationActions";
@@ -8,17 +10,10 @@ import EventCreatedCelebration from "@/components/EventCreatedCelebration";
 import EventSetupForm, { MediaPreview } from "@/components/EventSetupForm";
 import InviteProgressTracker from "@/components/guests/InviteProgressTracker";
 import TeamAccessManager from "@/components/roles/TeamAccessManager";
-import CelebrationSocialHub from "@/components/social/CelebrationSocialHub";
-import CloseFamilyRoom from "@/components/family/CloseFamilyRoom";
-import FinancePlanner from "@/components/organizer/FinancePlanner";
-import VendorBookingsManager from "@/components/organizer/VendorBookingsManager";
 import { missingEventDetails, invitationOptions } from "@/lib/event-setup";
 import {
-  GUEST_GROUPS,
-  GuestGroupId,
   formatCountdownLabel,
   formatShortDate,
-  guestGroupLabel,
 } from "@/lib/format";
 
 
@@ -29,9 +24,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import {
   AnalyticsEventDTO,
-  EventUpdateDTO,
   GuestDTO,
-  UpdateCategory,
   WeddingDTO,
   encodeUserHintHeader,
   formatWeddingDateRange,
@@ -40,38 +33,32 @@ import {
   AlertCircle,
   AlertTriangle,
   BarChart3,
-  Bell,
-  Briefcase,
   Calendar,
   CheckCircle2,
   Edit3,
   ExternalLink,
-  HeartHandshake,
   Lock,
   MapPin,
-  Pin,
   Plus,
   Search,
-  Send,
   Share2,
   ShieldCheck,
   Sparkles,
   Trash2,
-  UserCheck,
   UserPlus,
   Users,
-  Wallet,
   X,
 } from "lucide-react";
 
 export default function HostWeddingWorkspacePage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { user, openAuthModal, refreshAuth } = useAuth();
+  const { user, loading: authLoading, openAuthModal, refreshAuth } = useAuth();
 
   const [activeTab, setActiveTab] = useState<HostTab>("setup");
   const tabContentRef = useRef<HTMLDivElement>(null);
   const handleMobileTabSelect = useCallback((tab: HostTab) => {
+    if (!isVisibleHostTab(tab)) return;
     setActiveTab(tab);
     requestAnimationFrame(() => {
       tabContentRef.current?.scrollIntoView({
@@ -84,7 +71,6 @@ export default function HostWeddingWorkspacePage() {
   const [isOwner, setIsOwner] = useState(false);
   const [myRoleLabel, setMyRoleLabel] = useState<"Owner" | "Co-Admin">("Owner");
   const [guests, setGuests] = useState<GuestDTO[]>([]);
-  const [updates, setUpdates] = useState<EventUpdateDTO[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsEventDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [accessError, setAccessError] = useState<string | null>(null);
@@ -112,9 +98,7 @@ export default function HostWeddingWorkspacePage() {
   const [editDate, setEditDate] = useState("");
   const [editEndDate, setEditEndDate] = useState("");
   const [editVenue, setEditVenue] = useState("");
-  const [editDescription, setEditDescription] = useState("");
   const [savingDetails, setSavingDetails] = useState(false);
-  const [savingCardMessage, setSavingCardMessage] = useState(false);
 
   const syncUpdatedWedding = useCallback((updated: WeddingDTO) => {
     setWedding(updated);
@@ -128,15 +112,12 @@ export default function HostWeddingWorkspacePage() {
         : new Date(updated.date).toISOString().slice(0, 10)
     );
     setEditVenue(updated.venue);
-    setEditDescription(updated.description || "");
   }, []);
 
   // Manual guest entry state
   const [manualName, setManualName] = useState("");
   const [manualEmail, setManualEmail] = useState("");
   const [manualPhone, setManualPhone] = useState("");
-  const [manualGroup, setManualGroup] = useState<GuestGroupId>("groom_side");
-  const [manualPartySize, setManualPartySize] = useState(1);
   const [selectedGuestIds, setSelectedGuestIds] = useState<string[]>([]);
   const [whatsAppGuestId, setWhatsAppGuestId] = useState("");
   const [shareRequest, setShareRequest] = useState<{guest?: GuestDTO; mode: "copy" | "web_share" | "whatsapp"} | null>(null);
@@ -146,23 +127,11 @@ export default function HostWeddingWorkspacePage() {
 
   // Guest list filtering
   const [guestSearch, setGuestSearch] = useState("");
-  const [groupFilter, setGroupFilter] = useState<GuestGroupId | "all">("all");
   const [rsvpFilter, setRsvpFilter] = useState<
     "all" | "remaining" | "invited" | "yes" | "maybe" | "no" | "pending" | "conflicts"
-  >("all");
+  >("remaining");
+  useEffect(() => { setSelectedGuestIds([]); }, [rsvpFilter, guestSearch]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  // Event Updates state
-  const [newUpdateText, setNewUpdateText] = useState("");
-  const [newUpdateCategory, setNewUpdateCategory] =
-    useState<UpdateCategory>("announcement");
-  const [newUpdatePinned, setNewUpdatePinned] = useState(false);
-  const [publishingUpdate, setPublishingUpdate] = useState(false);
-  const [editingUpdateId, setEditingUpdateId] = useState<string | null>(null);
-  const [editingUpdateText, setEditingUpdateText] = useState("");
-  const [editingUpdateCategory, setEditingUpdateCategory] =
-    useState<UpdateCategory>("announcement");
-  const [editingUpdatePinned, setEditingUpdatePinned] = useState(false);
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
@@ -171,9 +140,6 @@ export default function HostWeddingWorkspacePage() {
       const res = await fetch(`/api/weddings/${params.id}`, {
         cache: "no-store",
         credentials: "same-origin",
-        headers: {
-          ...encodeUserHintHeader(user),
-        },
       });
       const data = await res.json();
       if (!res.ok) {
@@ -193,7 +159,6 @@ export default function HostWeddingWorkspacePage() {
       setIsOwner(Boolean(data.isOwner));
       setMyRoleLabel(data.detailedRole === "co_admin" ? "Co-Admin" : "Owner");
       setGuests(data.guests || []);
-      setUpdates(data.updates || []);
       setAnalytics(data.analytics || []);
 
     } catch {
@@ -201,11 +166,11 @@ export default function HostWeddingWorkspacePage() {
     } finally {
       setLoading(false);
     }
-  }, [params.id, user, syncUpdatedWedding]);
+  }, [params.id, user?.id, syncUpdatedWedding]);
 
   useEffect(() => {
-    loadWorkspace();
-  }, [loadWorkspace]);
+    if (!authLoading) void loadWorkspace();
+  }, [authLoading, loadWorkspace]);
 
   const handleSaveWeddingDetails = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -258,38 +223,6 @@ export default function HostWeddingWorkspacePage() {
     }
   };
 
-  const handleSaveInvitationCardMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!wedding) return;
-    setSavingCardMessage(true);
-    try {
-      const res = await fetch(`/api/weddings/${wedding.id}`, {
-        method: "PATCH",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          ...encodeUserHintHeader(user),
-        },
-        body: JSON.stringify({
-          description: editDescription,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok)
-        throw new Error(data.error || "Failed to save invitation card");
-      setWedding(data.wedding);
-      await refreshAuth();
-      showToast("success", "Invitation message & card updated.");
-    } catch (err) {
-      showToast(
-        "error",
-        err instanceof Error ? err.message : "Could not save invitation message"
-      );
-    } finally {
-      setSavingCardMessage(false);
-    }
-  };
-
   const handleAddManualGuest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wedding) return;
@@ -307,8 +240,6 @@ export default function HostWeddingWorkspacePage() {
               name: manualName,
               email: manualEmail || undefined,
               phone: manualPhone || undefined,
-              guestGroup: manualGroup,
-              partySize: manualPartySize,
             },
           ],
         }),
@@ -320,7 +251,6 @@ export default function HostWeddingWorkspacePage() {
       setManualName("");
       setManualEmail("");
       setManualPhone("");
-      setManualPartySize(1);
       await loadWorkspace();
       await refreshAuth();
 
@@ -450,78 +380,6 @@ export default function HostWeddingWorkspacePage() {
     }
   };
 
-  const handlePublishUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!wedding) return;
-    setPublishingUpdate(true);
-    try {
-      const res = await fetch(`/api/weddings/${wedding.id}/updates`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          textContent: newUpdateText,
-          category: newUpdateCategory,
-          isPinned: newUpdatePinned,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to publish update");
-
-      setNewUpdateText("");
-      setNewUpdatePinned(false);
-      await loadWorkspace();
-      await refreshAuth();
-      showToast("success", "Event update published for your verified guests.");
-    } catch (err) {
-      showToast(
-        "error",
-        err instanceof Error ? err.message : "Failed to publish update"
-      );
-    } finally {
-      setPublishingUpdate(false);
-    }
-  };
-
-  const handleSaveEditedUpdate = async (updateId: string) => {
-    if (!wedding) return;
-    try {
-      const res = await fetch(`/api/weddings/${wedding.id}/updates`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          updateId,
-          textContent: editingUpdateText,
-          category: editingUpdateCategory,
-          isPinned: editingUpdatePinned,
-        }),
-      });
-      if (!res.ok) throw new Error("Failed to edit update");
-      setEditingUpdateId(null);
-      await loadWorkspace();
-      showToast("success", "Event update saved.");
-    } catch (err) {
-      showToast(
-        "error",
-        err instanceof Error ? err.message : "Failed to edit update"
-      );
-    }
-  };
-
-  const handleDeleteUpdate = async (updateId: string) => {
-    if (!wedding) return;
-    const res = await fetch(
-      `/api/weddings/${wedding.id}/updates?updateId=${encodeURIComponent(
-        updateId
-      )}`,
-      { method: "DELETE" }
-    );
-    if (res.ok) {
-      await loadWorkspace();
-      await refreshAuth();
-      showToast("info", "Event update removed.");
-    }
-  };
-
   if (loading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-16 text-center space-y-3">
@@ -569,25 +427,13 @@ export default function HostWeddingWorkspacePage() {
 
   const conflictGuests = guests.filter((g) => Boolean(g.hasConflict && g.conflict));
   const remainingGuestsCount = guests.filter(
-    (g) => g.invitationStatus === "not_shared"
+    (g) => guestInvitationStage(g) === "remaining"
   ).length;
-  const invitedGuestsCount = guests.length - remainingGuestsCount;
 
   const filteredGuests = guests.filter((g) => {
-    if (groupFilter !== "all" && g.guestGroup !== groupFilter) return false;
-    if (rsvpFilter === "remaining" && g.invitationStatus !== "not_shared") {
-      return false;
-    }
-    if (rsvpFilter === "invited" && g.invitationStatus === "not_shared") {
-      return false;
-    }
+    if (rsvpFilter === "invited" && guestInvitationStage(g) === "remaining") return false;
     if (rsvpFilter === "conflicts" && !g.hasConflict) return false;
-    if (
-      !["all", "remaining", "invited", "conflicts"].includes(rsvpFilter) &&
-      g.rsvpStatus !== rsvpFilter
-    ) {
-      return false;
-    }
+    if (!["all", "invited", "conflicts"].includes(rsvpFilter) && guestInvitationStage(g) !== rsvpFilter) return false;
     if (!guestSearch.trim()) return true;
     const q = guestSearch.toLowerCase();
     return (
@@ -602,7 +448,7 @@ export default function HostWeddingWorkspacePage() {
     yes: guests.filter((g) => g.rsvpStatus === "yes").length,
     maybe: guests.filter((g) => g.rsvpStatus === "maybe").length,
     no: guests.filter((g) => g.rsvpStatus === "no").length,
-    pending: guests.filter((g) => g.rsvpStatus === "pending").length,
+    pending: guests.filter((g) => guestInvitationStage(g) === "pending").length,
     sharedOrMore: guests.filter((g) => g.invitationStatus !== "not_shared")
       .length,
     openedOrMore: guests.filter(
@@ -639,8 +485,8 @@ export default function HostWeddingWorkspacePage() {
 
       <EventCreatedCelebration eventId={wedding.id} />
       <MobileEventNav active={activeTab} ready={!missingEventDetails(wedding).length} onSelect={handleMobileTabSelect} />
-      <ChatBot weddingId={wedding.id} onNavigateTab={(tab) => {
-                  if (["setup", "guests", "share", "social", "family", "budget", "bookings", "team", "updates", "overview", "analytics"].includes(tab)) {
+      <ChatBot weddingId={wedding.id} launcherHidden={activeTab === "guests" && selectedGuestIds.length > 0} onNavigateTab={(tab) => {
+                  if (isVisibleHostTab(tab)) {
                     setActiveTab(tab as HostTab);
                   }
                 }} />
@@ -661,7 +507,7 @@ export default function HostWeddingWorkspacePage() {
               </span>
             </div>
             <h1 className="font-serif text-2xl sm:text-3xl font-bold text-stone-900">
-              {wedding.coupleNames ? `${wedding.coupleNames} — ${wedding.eventTitle}` : wedding.eventTitle}
+              {wedding.eventTitle}
             </h1>
             <div className="flex flex-wrap items-center gap-4 text-xs text-stone-600">
               <span className="flex items-center gap-1.5">
@@ -678,20 +524,6 @@ export default function HostWeddingWorkspacePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href={`/events/${wedding.slug}/social`}
-              className="mood-button inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition shadow-sm"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Celebration Page
-            </Link>
-            <Link
-              href={`/events/${wedding.slug}/family`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100 transition"
-            >
-              <HeartHandshake className="h-3.5 w-3.5 text-amber-700" />
-              Close Family
-            </Link>
             {missingEventDetails(wedding).length === 0 && <><Link
               href={`/invite/${wedding.slug}`}
               className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-800 hover:bg-stone-100 transition"
@@ -699,53 +531,22 @@ export default function HostWeddingWorkspacePage() {
               Public Invitation
               <ExternalLink className="h-3.5 w-3.5" />
             </Link>
-            <Link
-              href={`/events/${wedding.slug}/updates`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-800 hover:bg-stone-100 transition"
-            >
-              Updates
-              <Bell className="h-3.5 w-3.5 text-rose-700" />
-            </Link></>}
+            </>}
           </div>
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 pt-3 border-t border-rose-100">
-          <div className="rounded-xl bg-stone-50 px-3.5 py-2.5 border border-stone-200/70">
-            <div className="text-[11px] text-stone-500">Invitation List</div>
-            <div className="text-lg font-bold text-stone-900">
-              {stats.total} Guests
-            </div>
-          </div>
-          <div className="rounded-xl bg-emerald-50/70 px-3.5 py-2.5 border border-emerald-200/70">
-            <div className="text-[11px] text-emerald-700 font-medium">
-              Attending (Yes)
-            </div>
-            <div className="text-lg font-bold text-emerald-900">
-              {stats.yes}
-            </div>
-          </div>
-          <div className="rounded-xl bg-amber-50/70 px-3.5 py-2.5 border border-amber-200/70">
-            <div className="text-[11px] text-amber-700 font-medium">
-              Tentative (Maybe)
-            </div>
-            <div className="text-lg font-bold text-amber-900">
-              {stats.maybe}
-            </div>
-          </div>
-          <div className="hidden sm:block rounded-xl bg-stone-100/80 px-3.5 py-2.5 border border-stone-200/80">
-            <div className="text-[11px] text-stone-600 font-medium">
-              Declined (No)
-            </div>
-            <div className="text-lg font-bold text-stone-800">{stats.no}</div>
-          </div>
-          <div className="rounded-xl bg-stone-50 px-3.5 py-2.5 border border-stone-200/70 hidden sm:block">
-            <div className="text-[11px] text-stone-500">
-              Registered for Updates
-            </div>
-            <div className="text-lg font-bold text-stone-900">
-              {stats.registered} / {stats.total}
-            </div>
-          </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-rose-100">
+          {[
+            { label: "Remaining", count: remainingGuestsCount, filter: "remaining" },
+            { label: "RSVP pending", count: stats.pending, filter: "pending" },
+            { label: "Yes · Attending", count: stats.yes, filter: "yes" },
+            { label: "No · Declined", count: stats.no, filter: "no" },
+          ].map(item => <button key={item.filter} type="button" disabled={!!missingEventDetails(wedding).length}
+            onClick={() => {setRsvpFilter(item.filter as typeof rsvpFilter); setActiveTab("guests");}}
+            className="min-h-16 rounded-xl border border-emerald-200/70 bg-white/80 px-3.5 py-2.5 text-left disabled:opacity-50">
+            <span className="block text-xs text-stone-600">{item.label}</span>
+            <span className="block text-lg font-bold text-emerald-900">{item.count}</span>
+          </button>)}
         </div>
 
         <div className="hidden sm:flex flex-wrap gap-1.5 pt-2 border-t border-stone-100">
@@ -769,39 +570,9 @@ export default function HostWeddingWorkspacePage() {
               badge: null,
             },
             {
-              id: "social" as HostTab,
-              label: "Social & Photos",
-              icon: Sparkles,
-              badge: null,
-            },
-            {
-              id: "family" as HostTab,
-              label: "Close Family",
-              icon: HeartHandshake,
-              badge: null,
-            },
-            {
-              id: "budget" as HostTab,
-              label: "Budget (₹)",
-              icon: Wallet,
-              badge: null,
-            },
-            {
-              id: "bookings" as HostTab,
-              label: "Bookings",
-              icon: Briefcase,
-              badge: null,
-            },
-            {
               id: "team" as HostTab,
-              label: "Family & Admins",
+              label: "Co-admins",
               icon: ShieldCheck,
-              badge: null,
-            },
-            {
-              id: "updates" as HostTab,
-              label: `Live Updates (${updates.length})`,
-              icon: Bell,
               badge: null,
             },
             {
@@ -817,16 +588,13 @@ export default function HostWeddingWorkspacePage() {
               badge: null,
             },
           ]
+            .filter(t => isVisibleHostTab(t.id))
             .filter(
               (t) =>
                 !missingEventDetails(wedding).length ||
                 [
                   "setup",
                   "share",
-                  "social",
-                  "family",
-                  "budget",
-                  "bookings",
                   "team",
                   "overview",
                 ].includes(t.id)
@@ -866,15 +634,13 @@ export default function HostWeddingWorkspacePage() {
 
       <div ref={tabContentRef} className="scroll-mt-20 space-y-5">
       {activeTab === "setup" && <EventSetupForm key={wedding.id} wedding={wedding} onNext={() => setActiveTab("share")} onInvite={() => setActiveTab("guests")} onSaved={syncUpdatedWedding} />}
-      {activeTab !== "setup" && missingEventDetails(wedding).length > 0 && <div className="rounded-2xl bg-amber-50 border border-amber-200 p-5 text-sm">Complete the couple’s names, event details, invitation message and card before inviting contacts. <button onClick={()=>setActiveTab("setup")} className="underline font-semibold">Complete event details</button></div>}
+      {activeTab !== "setup" && missingEventDetails(wedding).length > 0 && <div className="rounded-2xl bg-amber-50 border border-amber-200 p-5 text-sm">Complete the couple’s names, event details and overall invitation card before inviting contacts. <button onClick={()=>setActiveTab("setup")} className="underline font-semibold">Complete event details</button></div>}
 
       {/* TAB 1: GUEST LIST & CONTACT IMPORT */}
       {activeTab === "guests" && !missingEventDetails(wedding).length && (
         <div className="space-y-6">
           <InviteProgressTracker
             guests={guests}
-            activeGroup={groupFilter}
-            onSelectGroup={setGroupFilter}
             onQuickFilterRemaining={() => setRsvpFilter("remaining")}
           />
 
@@ -1047,43 +813,6 @@ export default function HostWeddingWorkspacePage() {
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
-                      Family Circle / Side
-                    </label>
-                    <select
-                      value={manualGroup}
-                      onChange={(e) =>
-                        setManualGroup(e.target.value as GuestGroupId)
-                      }
-                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs focus:border-rose-600 focus:outline-none"
-                    >
-                      {GUEST_GROUPS.map((grp) => (
-                        <option key={grp.id} value={grp.id}>
-                          {grp.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
-                      Expected Party Size
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={manualPartySize}
-                      onChange={(e) =>
-                        setManualPartySize(
-                          Math.min(20, Math.max(1, Number(e.target.value) || 1))
-                        )
-                      }
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs focus:border-rose-600 focus:outline-none"
-                    />
-                  </div>
-                </div>
                 <div className="flex items-center justify-between pt-1">
                   <span className="text-[11px] text-stone-400">
                     Duplicate phone numbers or emails are automatically flagged.
@@ -1117,13 +846,12 @@ export default function HostWeddingWorkspacePage() {
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
-                    { id: "all", label: `All (${guests.length})` },
                     { id: "remaining", label: `Remaining (${remainingGuestsCount})` },
-                    { id: "invited", label: `Invited (${invitedGuestsCount})` },
+                    { id: "pending", label: `RSVP pending (${stats.pending})` },
                     { id: "yes", label: `Yes (${stats.yes})` },
-                    { id: "maybe", label: `Maybe (${stats.maybe})` },
+                    ...(stats.maybe ? [{ id: "maybe", label: `Maybe (${stats.maybe})` }] : []),
                     { id: "no", label: `No (${stats.no})` },
-                    { id: "pending", label: `Pending (${stats.pending})` },
+                    { id: "all", label: `All (${guests.length})` },
                     ...(conflictGuests.length > 0
                       ? [
                           {
@@ -1136,6 +864,7 @@ export default function HostWeddingWorkspacePage() {
                 ).map((f) => (
                   <button
                     key={f.id}
+                    aria-pressed={rsvpFilter === f.id}
                     type="button"
                     onClick={() =>
                       setRsvpFilter(
@@ -1164,16 +893,21 @@ export default function HostWeddingWorkspacePage() {
               </div>
             </div>
 
+            {rsvpFilter === "pending" && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
+              <p className="text-sm text-amber-950">These guests have been invited and haven’t replied yet. WhatsApp acceptance does not confirm delivery.</p>
+              <button type="button" disabled className="min-h-11 rounded-xl border border-amber-300 px-3 text-sm font-semibold opacity-60">Send RSVP reminder · Coming later</button>
+              <p className="text-xs text-amber-900">A separate approved WhatsApp reminder template is needed before reminders can be sent.</p>
+            </div>}
             {guests.length > 0 && <div className="space-y-3">
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" aria-label="Select all visible guests" checked={filteredGuests.length > 0 && filteredGuests.every(g=>selectedGuestIds.includes(g.id))} disabled={!filteredGuests.length} onChange={e=>setSelectedGuestIds(prev=>e.target.checked?Array.from(new Set([...prev,...filteredGuests.map(g=>g.id)])):prev.filter(id=>!filteredGuests.some(g=>g.id===id)))}/>Select all visible guests</label>
-              <GuestInvitationActions wedding={wedding} guests={guests.filter(g=>selectedGuestIds.includes(g.id))} onCompleted={async ids=>{setSelectedGuestIds(prev=>prev.filter(id=>!ids.includes(id)));await loadWorkspace();}}/>
+              <GuestInvitationActions wedding={wedding} guests={filteredGuests.filter(g=>selectedGuestIds.includes(g.id))} onCompleted={async ids=>{setSelectedGuestIds(prev=>prev.filter(id=>!ids.includes(id)));await loadWorkspace();}}/>
             </div>}
 
             {filteredGuests.length === 0 ? (
               <div className="rounded-xl border border-dashed border-stone-200 p-8 text-center text-xs text-stone-500">
                 {guests.length === 0
                   ? "Your guest list is empty. Add guests manually or import contacts above to get started."
-                  : "No guests match your current search or filter."}
+                  : rsvpFilter === "remaining" ? "No guests remaining to invite. Check RSVP pending for guests awaiting a reply." : "No guests match your current search or filter."}
               </div>
             ) : (
               <div className="divide-y divide-stone-100">
@@ -1204,16 +938,6 @@ export default function HostWeddingWorkspacePage() {
                           RSVP: {g.rsvpStatus}
                         </span>
 
-                        <span className="rounded-full bg-stone-100 border border-stone-200 px-2 py-0.5 text-[10px] font-semibold text-stone-700">
-                          {guestGroupLabel(g.guestGroup)}
-                        </span>
-
-                        {g.partySize > 1 && (
-                          <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                            {g.partySize} people
-                          </span>
-                        )}
-
                         <span
                           className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
                             g.invitationStatus === "responded"
@@ -1235,12 +959,6 @@ export default function HostWeddingWorkspacePage() {
                             "RSVP Submitted"}
                         </span>
 
-                        {g.linkedUserId && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                            <UserCheck className="h-3 w-3" />
-                            Registered for Updates
-                          </span>
-                        )}
                       </div>
 
                       <div className="text-xs text-stone-500 flex flex-wrap items-center gap-3">
@@ -1285,7 +1003,7 @@ export default function HostWeddingWorkspacePage() {
         </div>
       )}
 
-      {/* TAB 2: INVITATION MESSAGE / CARD & SHARE INVITATIONS */}
+      {/* TAB 2: INVITATION CARDS & SHARE INVITATIONS */}
       {activeTab === "share" && <div className="space-y-6">
         <WhatsAppInvitations key={`${wedding.id}:${whatsAppGuestId}`} wedding={wedding} guests={guests} initialGuestId={whatsAppGuestId} onSent={loadWorkspace} onWeddingUpdated={syncUpdatedWedding} onOpenSetup={() => setActiveTab("setup")} />
         <EventSetupForm mode="invitations" wedding={wedding} onSaved={syncUpdatedWedding} onInvite={() => setActiveTab("guests")} />
@@ -1302,212 +1020,7 @@ export default function HostWeddingWorkspacePage() {
         <div className="flex gap-3"><button className="border rounded-xl px-4 py-2" onClick={() => setShareRequest(null)}>Cancel</button><button disabled={!invitationOptions(wedding).some(o => o.key === shareInvitationKey)} className="bg-rose-700 text-white rounded-xl px-4 py-2 disabled:opacity-50" onClick={() => executeShareInvite(shareRequest).catch(e => showToast("error", e.message || "Unable to share invitation"))}>Continue with selected invitation</button></div>
       </div></div>}
 
-      {/* NEW ORGANIZER & COLLABORATION TABS */}
-      {activeTab === "social" && (
-        <CelebrationSocialHub slugOrId={wedding.id} embedded />
-      )}
-      {activeTab === "family" && (
-        <CloseFamilyRoom slugOrId={wedding.id} embedded />
-      )}
-      {activeTab === "budget" && <FinancePlanner weddingId={wedding.id} />}
-      {activeTab === "bookings" && (
-        <VendorBookingsManager weddingId={wedding.id} />
-      )}
       {activeTab === "team" && <TeamAccessManager weddingId={wedding.id} />}
-
-      {/* TAB 3: LIVE EVENT UPDATES MANAGER */}
-      {activeTab === "updates" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4 h-fit">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-50 text-rose-700">
-                <Send className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-stone-900">
-                  Publish Live Event Update
-                </h2>
-                <p className="text-xs text-stone-500">
-                  Visible exclusively to registered and verified guests of this
-                  wedding.
-                </p>
-              </div>
-            </div>
-
-            <form onSubmit={handlePublishUpdate} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">
-                  Category
-                </label>
-                <select
-                  value={newUpdateCategory}
-                  onChange={(e) =>
-                    setNewUpdateCategory(e.target.value as UpdateCategory)
-                  }
-                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs focus:border-rose-600 focus:outline-none"
-                >
-                  <option value="announcement">General Announcement</option>
-                  <option value="schedule">Schedule / Timing Update</option>
-                  <option value="logistics">
-                    Transport & Venue Logistics
-                  </option>
-                  <option value="welcome">Welcome Note</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">
-                  Message *
-                </label>
-                <textarea
-                  rows={4}
-                  required
-                  placeholder="Share schedule updates, shuttle timings, or venue directions..."
-                  value={newUpdateText}
-                  onChange={(e) => setNewUpdateText(e.target.value)}
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs focus:border-rose-600 focus:outline-none"
-                />
-              </div>
-
-              <label className="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newUpdatePinned}
-                  onChange={(e) => setNewUpdatePinned(e.target.checked)}
-                  className="h-4 w-4 rounded border-stone-300 text-rose-700"
-                />
-                <span>Pin this update to the top of the guest feed</span>
-              </label>
-
-              <button
-                type="submit"
-                disabled={publishingUpdate}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-800 disabled:opacity-50 transition"
-              >
-                <Send className="h-3.5 w-3.5" />
-                {publishingUpdate ? "Publishing..." : "Publish Update"}
-              </button>
-            </form>
-          </div>
-
-          <div className="lg:col-span-7 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-stone-900">
-                Published Updates ({updates.length})
-              </h3>
-              <span className="text-[11px] text-stone-500">
-                Most recent shown first
-              </span>
-            </div>
-
-            {updates.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center text-xs text-stone-500">
-                No event updates have been published yet.
-              </div>
-            ) : (
-              updates.map((u) => (
-                <div
-                  key={u.id}
-                  className={`rounded-2xl border bg-white p-5 shadow-sm space-y-3 ${
-                    u.isPinned ? "border-rose-300" : "border-stone-200"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {u.isPinned && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold text-rose-800">
-                          <Pin className="h-3 w-3" />
-                          Pinned
-                        </span>
-                      )}
-                      <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-stone-700">
-                        {u.category}
-                      </span>
-                      <span className="text-xs text-stone-400">
-                        {new Date(u.createdAt).toLocaleString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                          hour: "numeric",
-                          minute: "2-digit",
-                        })}
-                        {u.updatedAt !== u.createdAt && " (Edited)"}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingUpdateId(u.id);
-                          setEditingUpdateText(u.textContent);
-                          setEditingUpdateCategory(u.category);
-                          setEditingUpdatePinned(Boolean(u.isPinned));
-                        }}
-                        className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-                        title="Edit update"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteUpdate(u.id)}
-                        className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600"
-                        title="Remove update"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {editingUpdateId === u.id ? (
-                    <div className="space-y-3 pt-1">
-                      <textarea
-                        rows={3}
-                        value={editingUpdateText}
-                        onChange={(e) => setEditingUpdateText(e.target.value)}
-                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs focus:border-rose-600 focus:outline-none"
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="flex items-center gap-1.5 text-xs text-stone-600">
-                          <input
-                            type="checkbox"
-                            checked={editingUpdatePinned}
-                            onChange={(e) =>
-                              setEditingUpdatePinned(e.target.checked)
-                            }
-                            className="h-3.5 w-3.5 rounded"
-                          />
-                          Pinned
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setEditingUpdateId(null)}
-                            className="rounded-lg border border-stone-200 px-3 py-1 text-xs text-stone-600"
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSaveEditedUpdate(u.id)}
-                            className="rounded-lg bg-rose-700 px-3 py-1 text-xs font-semibold text-white"
-                          >
-                            Save Changes
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-stone-800 leading-relaxed whitespace-pre-line">
-                      {u.textContent}
-                    </p>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
 
       {/* TAB 4: EDIT WEDDING DETAILS */}
       {activeTab === "overview" && (
@@ -1517,8 +1030,7 @@ export default function HostWeddingWorkspacePage() {
               Edit Event Details
             </h2>
             <p className="text-xs text-stone-500">
-              Changes immediately update your public invitation page and guest
-              updates feed.
+              Changes immediately update your invitation page.
             </p>
           </div>
 

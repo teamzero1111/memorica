@@ -6,9 +6,9 @@ import { Navbar } from "@/components/Navbar";
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export const metadata: Metadata = {
-  title: "Memorica — Event Invitations & Live Updates",
+  title: "Memorica — Event Invitations & RSVPs",
   description:
-    "Create your event, manage your guest list, share invitations, collect RSVPs, and publish live updates for your verified guests.",
+    "Create your event, manage your guest list, share invitations, collect RSVPs and keep track of every invitation.",
 };
 
 export default function RootLayout({
@@ -29,7 +29,7 @@ export default function RootLayout({
                 reserved.
               </span>
               <span className="text-stone-400">
-                Event Invitations & Live Guest Updates
+                Event Invitations & RSVP Tracking
               </span>
             </div>
           </footer>

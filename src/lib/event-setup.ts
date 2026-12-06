@@ -11,8 +11,11 @@ export const EVENT_TYPES = [
   "Conference meeting",
   "Other",
 ];
+// Keep the full catalogue for existing events and future occasion support.
+export const AVAILABLE_EVENT_TYPES = ["Wedding"] as const;
+
 export interface EventMedia { id: string; name: string; mime: string }
-export interface SubEvent { id: string; name: string; from: string; to: string; remarks: string; card: EventMedia | null }
+export interface SubEvent { id: string; name: string; from: string; to: string; remarks: string; card: EventMedia | null; useOverallInvitation?: boolean }
 export interface EventSetup {
   groomName: string;
   brideName: string;
@@ -60,7 +63,8 @@ export function normalizeEventSetup(value: unknown): EventSetup {
     const from = String(entry.from), to = String(entry.to);
     for (const time of [from, to].filter(Boolean)) if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(time) || !Number.isFinite(Date.parse(time + "Z")) || new Date(time + "Z").toISOString().slice(0,16) !== time) throw new Error("Choose a valid date and time for each sub-event.");
     if (from && to && to < from) throw new Error("A sub-event’s To date and time must be on or after From.");
-    return {id:entry.id,name:String(entry.name).trim().slice(0,160),from,to,remarks:String(entry.remarks).trim().slice(0,2000),card:entry.card ? media(entry.card) : null};
+    if (entry.useOverallInvitation !== undefined && typeof entry.useOverallInvitation !== "boolean") throw new Error("Choose whether to use the overall invitation.");
+    return {useOverallInvitation: (entry.useOverallInvitation as boolean | undefined) ?? (result.invitationMode === "universal"), id:entry.id,name:String(entry.name).trim().slice(0,160),from,to,remarks:String(entry.remarks).trim().slice(0,2000),card:entry.card ? media(entry.card) : null};
   });
   result.card = input.card ? media(input.card) : null;
   if (input.photos !== undefined && !Array.isArray(input.photos)) throw new Error("Invalid couple photos.");
@@ -78,24 +82,27 @@ export function missingEventDetails(event: { eventType: string; coupleNames: str
     if (!event.setup.groomName.trim()) missing.push("Groom’s name");
     if (!event.setup.brideName.trim()) missing.push("Bride’s name");
   }
-  if (!event.description?.trim()) missing.push("Invitation message");
   for (const [index, sub] of event.setup.subEvents.map((sub, index) => [index, sub] as const)) {
     if (!sub.name.trim() || !sub.from || !sub.to) missing.push(`Sub-event ${index + 1}: name and date/time range`);
     else if (sub.to < sub.from || sub.from.slice(0,10) < event.date.slice(0,10) || sub.to.slice(0,10) > (event.endDate || event.date).slice(0,10)) missing.push(`Sub-event ${index + 1}: dates within the event range`);
   }
-  if (event.setup.invitationMode === "universal" || !event.setup.subEvents.length) {
-    if (!event.setup.card) missing.push("Overall invitation card");
-  } else {
-    for (const [index, sub] of event.setup.subEvents.map((sub, index) => [index, sub] as const)) if (!sub.card) missing.push(`Invitation card: ${sub.name || `Sub-event ${index + 1}`}`);
+  if (!event.setup.card) missing.push("Overall invitation card");
+  for (const [index, sub] of event.setup.subEvents.map((sub, index) => [index, sub] as const)) {
+    if (!usesOverallInvitation(event.setup, sub) && !sub.card) missing.push(`Invitation card: ${sub.name || `Sub-event ${index + 1}`}`);
   }
   return missing;
+}
+
+// Older saved events keep their global mode until a ceremony gets an explicit choice.
+export function usesOverallInvitation(setup: EventSetup, sub: SubEvent): boolean {
+  return sub.useOverallInvitation ?? setup.invitationMode === "universal";
 }
 
 export function invitationOptions(event: { eventTitle: string; setup: EventSetup }): {key:string;title:string;card:EventMedia}[] {
   const options: {key:string;title:string;card:EventMedia}[] = [];
   if (event.setup.card) options.push({key:"overall",title:event.eventTitle,card:event.setup.card});
   for (const sub of event.setup.subEvents) {
-    const card = event.setup.invitationMode === "universal" ? event.setup.card : sub.card;
+    const card = usesOverallInvitation(event.setup, sub) ? event.setup.card : sub.card;
     if (card && sub.name) options.push({key:sub.id,title:sub.name,card});
   }
   return options;

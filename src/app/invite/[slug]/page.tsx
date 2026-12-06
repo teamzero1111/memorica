@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFERRED_EVENT_FEATURES_ENABLED } from "@/lib/event-navigation";
 import { EventSetup } from "@/lib/event-setup";
 import { MediaPreview } from "@/components/EventSetupForm";
 import DateInput from "@/components/DateInput";
@@ -623,9 +624,7 @@ function PublicWeddingInvitationContent() {
                         className="mt-0.5 h-4 w-4 rounded border-stone-300 accent-rose-700"
                       />
                       <span>
-                        Share my planned dates on the{" "}
-                        <strong>Celebration Social Page</strong> so other invited
-                        guests know who is coming and when.
+                        Allow other invited guests to see my planned dates.
                       </span>
                     </label>
                   </div>
@@ -660,8 +659,8 @@ function PublicWeddingInvitationContent() {
               </form>
             </div>
 
-            {/* Celebration Social Page, Close Family & Live Event Updates */}
-            <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-5 sm:p-6 space-y-4">
+            {/* Keep deferred spaces out of the invitation and RSVP journey. */}
+            {DEFERRED_EVENT_FEATURES_ENABLED && <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-5 sm:p-6 space-y-4">
               <div className="flex items-start gap-3">
                 <div className="mood-button rounded-xl p-2.5 shrink-0 mt-0.5">
                   <Sparkles className="h-5 w-5" />
@@ -751,7 +750,7 @@ function PublicWeddingInvitationContent() {
                   </div>
                 )}
               </div>
-            </div>
+            </div>}
           </div>
         </div>
       </div>

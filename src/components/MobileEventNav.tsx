@@ -3,19 +3,14 @@
 import { useRef } from "react";
 import Link from "next/link";
 import {
-  Bell,
-  Briefcase,
   ChartNoAxesCombined,
   ClipboardList,
   Ellipsis,
-  HeartHandshake,
   House,
   Settings2,
   Share2,
   ShieldCheck,
-  Sparkles,
   Users,
-  Wallet,
   X,
 } from "lucide-react";
 
@@ -33,11 +28,7 @@ export type HostTab =
   | "analytics";
 
 const MORE_TABS: HostTab[] = [
-  "share",
-  "budget",
-  "bookings",
   "team",
-  "updates",
   "overview",
   "analytics",
 ];
@@ -64,8 +55,8 @@ export default function MobileEventNav({
           [
             { id: "setup", label: "Setup", icon: ClipboardList, needsReady: false },
             { id: "guests", label: "Guests", icon: Users, needsReady: true },
-            { id: "social", label: "Social", icon: Sparkles, needsReady: false },
-            { id: "family", label: "Family", icon: HeartHandshake, needsReady: false },
+            { id: "share", label: "Invitations", icon: Share2, needsReady: false },
+
           ] as const
         ).map(({ id, label, icon: Icon, needsReady }) => (
           <button
@@ -97,7 +88,7 @@ export default function MobileEventNav({
         className="event-more-sheet sm:hidden"
       >
         <div className="flex items-center justify-between border-b border-rose-100 pb-4">
-          <h2 className="font-serif text-2xl">Organizer Suite</h2>
+          <h2 className="font-serif text-2xl">Event options</h2>
           <button
             type="button"
             aria-label="Close menu"
@@ -107,30 +98,9 @@ export default function MobileEventNav({
             <X size={18} />
           </button>
         </div>
-        <button type="button" onClick={() => select("share")} className="more-option">
-          <Share2 size={20} />
-          Invitations &amp; WhatsApp
-        </button>
-        <button type="button" onClick={() => select("budget")} className="more-option">
-          <Wallet size={20} />
-          Budget &amp; Finance (₹)
-        </button>
-        <button type="button" onClick={() => select("bookings")} className="more-option">
-          <Briefcase size={20} />
-          Vendor Bookings &amp; Receipts
-        </button>
         <button type="button" onClick={() => select("team")} className="more-option">
           <ShieldCheck size={20} />
-          Family &amp; Co-Admin Access
-        </button>
-        <button
-          type="button"
-          disabled={!ready}
-          onClick={() => select("updates")}
-          className="more-option disabled:opacity-40"
-        >
-          <Bell size={20} />
-          Live Guest Updates
+          Co-admin access
         </button>
         <button type="button" onClick={() => select("overview")} className="more-option">
           <Settings2 size={20} />

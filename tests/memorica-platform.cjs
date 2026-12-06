@@ -164,7 +164,6 @@ function loadTs(file) {
       date: "2026-12-10T10:00:00.000Z",
       endDate: "2026-12-12T22:00:00.000Z",
       venue: "Rambagh Palace, Jaipur",
-      description: "Join us in Jaipur for Haldi, Sangeet & Pheras!",
     });
     assert.equal(wedding.moodTheme, "haldi");
 
@@ -179,15 +178,24 @@ function loadTs(file) {
       },
     });
     const updatedWedding = await updateWedding(wedding.id, owner.id, {
-      description: "Join us in Jaipur for Haldi, Sangeet & Pheras!",
       setup: {
         ...wedding.setup,
         groomName: "Aarav",
         brideName: "Diya",
         card: { id: cardAsset.id, name: cardAsset.name, mime: cardAsset.mime },
+        subEvents: [
+          {id: "mehndi", name: "Mehndi", from: "2026-12-10T11:00", to: "2026-12-10T13:00", remarks: "", card: null, useOverallInvitation: true},
+          {id: "reception", name: "Reception", from: "2026-12-12T18:00", to: "2026-12-12T21:00", remarks: "", card: {id: cardAsset.id, name: cardAsset.name, mime: cardAsset.mime}, useOverallInvitation: false},
+        ],
       },
     });
     assert.equal(updatedWedding.coupleNames, "Aarav & Diya");
+    assert.equal(updatedWedding.description, null);
+    const { missingEventDetails, invitationOptions } = loadTs("src/lib/event-setup.ts");
+    assert.deepEqual(missingEventDetails(updatedWedding), []);
+    const reloadedEvent = await getWeddingAccess(wedding.id, owner.id);
+    assert.deepEqual(reloadedEvent.wedding.setup.subEvents.map(sub => sub.useOverallInvitation), [true, false]);
+    assert.deepEqual(invitationOptions(reloadedEvent.wedding).map(choice => choice.key), ["overall", "mehndi", "reception"]);
 
     // Organizers can explicitly correct an event type for the wedding template.
     const birthday = await createWedding({ownerUserId:owner.id,eventType:"Birthday",eventTitle:"Type correction test",date:"2026-12-15",endDate:"2026-12-15",venue:"Test venue"});

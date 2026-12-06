@@ -13,7 +13,6 @@ import {
   Heart,
   Loader2,
   Mail,
-  Palette,
   Plus,
   Sparkles,
   Trash2,
@@ -21,12 +20,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { WeddingDTO, encodeUserHintHeader } from "@/lib/types";
-import { EventMedia, SubEvent, missingEventDetails } from "@/lib/event-setup";
-import {
-  EVENT_MOODS,
-  EventMoodId,
-  INDIAN_SUBEVENT_PRESETS,
-} from "@/lib/format";
+import { EventMedia, SubEvent, missingEventDetails, usesOverallInvitation } from "@/lib/event-setup";
 import DateInput from "./DateInput";
 
 export function MediaPreview({ asset }: { asset: EventMedia }) {
@@ -99,8 +93,6 @@ export default function EventSetupForm({
 }) {
   const { user } = useAuth();
   const [setup, setSetup] = useState(wedding.setup);
-  const [moodTheme, setMoodTheme] = useState<EventMoodId>(wedding.moodTheme);
-  const [message, setMessage] = useState(wedding.description || "");
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadingTarget, setUploadingTarget] = useState<string | null>(null);
@@ -121,21 +113,16 @@ export default function EventSetupForm({
 
   const prevWeddingId = useRef(wedding.id);
   const prevWeddingUpdatedAt = useRef(wedding.updatedAt);
-  const prevDescription = useRef(wedding.description || "");
   const stepRefs = useRef<Partial<Record<SetupStepId, HTMLDivElement | null>>>({});
 
   useEffect(() => {
-    const nextDescription = wedding.description || "";
     const weddingChanged = prevWeddingId.current !== wedding.id;
     const serverUpdated = prevWeddingUpdatedAt.current !== wedding.updatedAt;
 
     if (weddingChanged) {
       prevWeddingId.current = wedding.id;
       prevWeddingUpdatedAt.current = wedding.updatedAt;
-      prevDescription.current = nextDescription;
-      setMoodTheme(wedding.moodTheme);
       setSetup(wedding.setup);
-      setMessage(nextDescription);
       setCardNotices({});
       return;
     }
@@ -145,11 +132,6 @@ export default function EventSetupForm({
     }
 
     prevWeddingUpdatedAt.current = wedding.updatedAt;
-    setMoodTheme(wedding.moodTheme);
-    if (prevDescription.current !== nextDescription) {
-      prevDescription.current = nextDescription;
-      setMessage(nextDescription);
-    }
     setSetup((prev) =>
       mode === "details"
         ? wedding.setup
@@ -164,7 +146,6 @@ export default function EventSetupForm({
   const missing = missingEventDetails({
     ...wedding,
     setup,
-    description: message,
   });
   const coupleDone =
     !isWedding ||
@@ -176,9 +157,6 @@ export default function EventSetupForm({
   const completedEssentials =
     (isWedding ? Number(coupleDone) : 0) + Number(invitationDone);
   const totalEssentials = isWedding ? 2 : 1;
-
-  const currentMoodLabel =
-    EVENT_MOODS.find((m) => m.id === moodTheme)?.label || "Emerald Classic";
 
   const steps: Array<{
     id: SetupStepId;
@@ -213,36 +191,25 @@ export default function EventSetupForm({
     {
       id: "ceremonies" as SetupStepId,
       number: isWedding ? 2 : 1,
-      mobileLabel: "Mood",
-      shortTitle: "Mood & Schedule",
-      title: "Festive mood & celebration itinerary",
-      summary: `${currentMoodLabel}${
-        setup.subEvents.length > 0
-          ? ` · ${setup.subEvents.length} function${
-              setup.subEvents.length === 1 ? "" : "s"
-            } (${setup.subEvents
-              .map((s) => s.name || "Untitled")
-              .slice(0, 3)
-              .join(", ")})`
-          : " · Single celebration (tap presets to add Haldi, Sangeet...)"
-      }`,
+      mobileLabel: "Events",
+      shortTitle: "Event breakup",
+      title: "Break down your event",
+      summary: setup.subEvents.length
+        ? `${setup.subEvents.length} ceremon${setup.subEvents.length === 1 ? "y" : "ies"}: ${setup.subEvents.map(sub => sub.name || "Untitled").join(", ")}`
+        : "Optional · Add custom ceremonies, or keep one overall event",
       done: breakdownDone,
       optional: true,
-      icon: Palette,
+      icon: Calendar,
     },
     {
       id: "invitation" as SetupStepId,
       number: isWedding ? 3 : 2,
       mobileLabel: "Card",
       shortTitle: "Invitation Card",
-      title: "Invitation message & card upload",
+      title: "Invitation cards",
       summary: invitationDone
-        ? `${
-            setup.invitationMode === "universal"
-              ? "Universal invitation card"
-              : "Sub-event invitation cards"
-          } & warm message ready`
-        : "Write your warm invitation note and upload your card (image, video, or PDF)",
+        ? "Overall invitation and ceremony choices ready"
+        : "Upload the overall invitation, then choose a card for each ceremony",
       done: invitationDone,
       optional: false,
       icon: Mail,
@@ -336,7 +303,7 @@ export default function EventSetupForm({
           : {
               ...prev,
               subEvents: prev.subEvents.map((sub) =>
-                sub.id === target ? { ...sub, card: assets[0] } : sub
+                sub.id === target ? { ...sub, card: assets[0], useOverallInvitation: false } : sub
               ),
             }
       );
@@ -385,8 +352,6 @@ export default function EventSetupForm({
         },
         body: JSON.stringify({
           setup: payloadSetup,
-          moodTheme,
-          description: message,
         }),
       });
 
@@ -560,99 +525,29 @@ export default function EventSetupForm({
 
   const invitationControls = (
     <div className="space-y-4">
-      <label className="block text-sm font-medium text-stone-800">
-        Invitation message *
-        <textarea
-          rows={4}
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          placeholder="Together with our families, we warmly invite you to celebrate with us…"
-          className={inputClass}
-        />
-      </label>
-
-      <fieldset className="space-y-2.5">
-        <legend className="text-sm font-semibold text-stone-900 mb-1.5">
-          How would you like to use invitation cards?
-        </legend>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label
-            className={`flex gap-3 rounded-xl border p-3.5 text-sm cursor-pointer transition ${
-              setup.invitationMode === "universal"
-                ? "border-emerald-600 bg-emerald-50/50"
-                : "border-stone-200 bg-white hover:bg-stone-50"
-            }`}
-          >
-            <input
-              type="radio"
-              name="invitationMode"
-              checked={setup.invitationMode === "universal"}
-              onChange={() =>
-                setSetup({ ...setup, invitationMode: "universal" })
-              }
-              className="mt-1 accent-rose-700"
-            />
-            <span>
-              <strong className="text-stone-900">Universal invitation</strong>
-              <span className="block text-xs text-stone-500 mt-0.5">
-                Use one card for the overall celebration and all sub-events.
-              </span>
-            </span>
-          </label>
-          <label
-            className={`flex gap-3 rounded-xl border p-3.5 text-sm cursor-pointer transition ${
-              setup.invitationMode === "specific"
-                ? "border-emerald-600 bg-emerald-50/50"
-                : "border-stone-200 bg-white hover:bg-stone-50"
-            }`}
-          >
-            <input
-              type="radio"
-              name="invitationMode"
-              checked={setup.invitationMode === "specific"}
-              onChange={() =>
-                setSetup({ ...setup, invitationMode: "specific" })
-              }
-              className="mt-1 accent-rose-700"
-            />
-            <span>
-              <strong className="text-stone-900">Specific invitations</strong>
-              <span className="block text-xs text-stone-500 mt-0.5">
-                Upload separate cards for Haldi, Mehndi, Sangeet, or Reception.
-              </span>
-            </span>
-          </label>
-        </div>
-      </fieldset>
-
+      <p className="text-sm text-stone-600">
+        Upload the overall event invitation first. Each ceremony can use this card or its own invitation.
+        WhatsApp uses your approved wedding message with the selected invitation link.
+      </p>
       <p className="text-xs text-stone-500">
         Photo, animated GIF, MP4 / WebM video or PDF · maximum 20 MB per file.
         Replacing a card updates its saved invitation link.
       </p>
-
-      {cardUpload(
-        `${wedding.eventTitle} — ${
-          setup.invitationMode === "universal"
-            ? "universal card"
-            : "overall event card"
-        }`,
-        "overall",
-        setup.card,
-        setup.invitationMode === "universal" || !setup.subEvents.length
-      )}
-
-      {setup.invitationMode === "specific" &&
-        setup.subEvents.map((sub, index) =>
-          cardUpload(sub.name || `Sub-event ${index + 1}`, sub.id, sub.card, true)
-        )}
-
-      {setup.invitationMode === "specific" && !setup.subEvents.length && (
-        <p className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900">
-          Add ceremonies in the <strong>Mood &amp; Schedule</strong> step to
-          upload separate cards per function. For now, upload your overall event
-          card above.
-        </p>
-      )}
+      {cardUpload(`${wedding.eventTitle} — Overall event invitation`, "overall", setup.card, true)}
+      {setup.subEvents.map((sub, index) => {
+        const useOverall = usesOverallInvitation(setup, sub);
+        return <section key={sub.id} className="rounded-2xl border border-stone-200 p-4 space-y-3">
+          <h3 className="font-semibold text-stone-900">{sub.name || `Ceremony ${index + 1}`}</h3>
+          <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+            <input type="checkbox" checked={useOverall} className="h-5 w-5 accent-emerald-700"
+              onChange={e => changeSub(sub.id, { useOverallInvitation: e.target.checked })} />
+            Use Overall Event Invitation
+          </label>
+          {useOverall
+            ? <p className="text-xs text-stone-500">{setup.card ? `Uses ${setup.card.name}.` : "Upload the overall invitation above to use it here."}</p>
+            : cardUpload(`${sub.name || `Ceremony ${index + 1}`} invitation`, sub.id, sub.card, true)}
+        </section>;
+      })}
     </div>
   );
 
@@ -667,13 +562,13 @@ export default function EventSetupForm({
       >
         <div className="border-b border-rose-100 bg-rose-50/50 p-5 sm:p-6 space-y-1.5">
           <span className="text-[11px] font-bold uppercase tracking-widest text-rose-700">
-            Invitation Card &amp; Message
+            Invitation Cards
           </span>
           <h2 className="font-serif text-xl sm:text-2xl font-bold text-stone-900">
-            Customize your invitation message &amp; cards
+            Manage your invitation cards
           </h2>
           <p className="text-xs sm:text-sm text-stone-600">
-            Update your universal card or individual ceremony cards anytime —
+            Update your overall invitation or individual ceremony cards anytime —
             shared links refresh automatically.
           </p>
         </div>
@@ -929,10 +824,10 @@ export default function EventSetupForm({
                                   maxLength={160}
                                   placeholder={placeholder}
                                   onChange={(e) =>
-                                    setSetup({
-                                      ...setup,
+                                    setSetup(prev => ({
+                                      ...prev,
                                       [key]: e.target.value,
-                                    })
+                                    }))
                                   }
                                   className={inputClass}
                                 />
@@ -972,10 +867,10 @@ export default function EventSetupForm({
                                     value={setup[key]}
                                     maxLength={500}
                                     onChange={(e) =>
-                                      setSetup({
-                                        ...setup,
+                                      setSetup(prev => ({
+                                        ...prev,
                                         [key]: e.target.value,
-                                      })
+                                      }))
                                     }
                                     placeholder={
                                       key.includes("Hashtag")
@@ -994,84 +889,13 @@ export default function EventSetupForm({
                       {/* STEP 2: MOOD & CEREMONY TIMELINE */}
                       {step.id === "ceremonies" && (
                         <>
-                          <div className="space-y-2">
-                            <p className="text-xs font-bold uppercase tracking-wider text-stone-500">
-                              Celebration Mood Accent
-                            </p>
-                            <div className="flex flex-wrap gap-2">
-                              {EVENT_MOODS.map((m) => (
-                                <button
-                                  key={m.id}
-                                  type="button"
-                                  aria-pressed={moodTheme === m.id}
-                                  onClick={() => setMoodTheme(m.id)}
-                                  className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
-                                    moodTheme === m.id
-                                      ? "border-stone-900 bg-stone-900 text-white shadow-sm"
-                                      : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
-                                  }`}
-                                >
-                                  <span
-                                    className="h-2.5 w-2.5 rounded-full"
-                                    style={{ backgroundColor: m.swatch }}
-                                  />
-                                  {m.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="space-y-2.5">
-                            <div>
-                              <p className="text-xs font-bold uppercase tracking-wider text-stone-500">
-                                Quick Indian Ceremony Presets
-                              </p>
-                              <p className="text-xs text-stone-500 mt-0.5">
-                                Tap to add functions to your connected
-                                itinerary. Times must fall within your event
-                                dates.
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              {INDIAN_SUBEVENT_PRESETS.map((preset) => (
-                                <button
-                                  key={preset.name}
-                                  type="button"
-                                  disabled={setup.subEvents.length >= 50}
-                                  onClick={() => {
-                                    const startDay = wedding.date.slice(0, 10);
-                                    setSetup({
-                                      ...setup,
-                                      subEvents: [
-                                        ...setup.subEvents,
-                                        {
-                                          id: crypto.randomUUID(),
-                                          name: preset.name,
-                                          from: `${startDay}T11:00`,
-                                          to: `${startDay}T15:00`,
-                                          remarks: preset.remarks,
-                                          card: null,
-                                        },
-                                      ],
-                                    });
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-40"
-                                >
-                                  <Plus className="h-3 w-3" />
-                                  {preset.name}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
                           {/* Connected Mini Ceremony Timeline */}
                           {!setup.subEvents.length ? (
                             <div className="rounded-xl border border-dashed border-stone-200 bg-stone-50 p-4 text-xs text-stone-500 flex items-center gap-2.5">
                               <Calendar className="h-4 w-4 text-stone-400 shrink-0" />
                               <span>
-                                No sub-events added yet. Keep a single event or
-                                tap a preset above to build your ceremony
-                                schedule.
+                                No ceremonies added. Keep one overall event, or
+                                add a custom ceremony below.
                               </span>
                             </div>
                           ) : (
@@ -1095,12 +919,12 @@ export default function EventSetupForm({
                                       <button
                                         type="button"
                                         onClick={() =>
-                                          setSetup({
-                                            ...setup,
-                                            subEvents: setup.subEvents.filter(
+                                          setSetup(prev => ({
+                                            ...prev,
+                                            subEvents: prev.subEvents.filter(
                                               (item) => item.id !== sub.id
                                             ),
-                                          })
+                                          }))
                                         }
                                         className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 hover:underline"
                                       >
@@ -1193,10 +1017,10 @@ export default function EventSetupForm({
                             type="button"
                             disabled={setup.subEvents.length >= 50}
                             onClick={() =>
-                              setSetup({
-                                ...setup,
+                              setSetup(prev => ({
+                                ...prev,
                                 subEvents: [
-                                  ...setup.subEvents,
+                                  ...prev.subEvents,
                                   {
                                     id: crypto.randomUUID(),
                                     name: "",
@@ -1204,9 +1028,10 @@ export default function EventSetupForm({
                                     to: "",
                                     remarks: "",
                                     card: null,
+                                    useOverallInvitation: true,
                                   },
                                 ],
-                              })
+                              }))
                             }
                             className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-50"
                           >

@@ -1,7 +1,8 @@
 "use client";
 
-import { EVENT_TYPES, missingEventDetails } from "@/lib/event-setup";
-import { EVENT_MOODS, EventMoodId, formatCountdownLabel } from "@/lib/format";
+import { DEFERRED_EVENT_FEATURES_ENABLED } from "@/lib/event-navigation";
+import { AVAILABLE_EVENT_TYPES, missingEventDetails } from "@/lib/event-setup";
+import { formatCountdownLabel } from "@/lib/format";
 import DateInput from "@/components/DateInput";
 import { FestiveToranDivider } from "@/components/FestiveMotifs";
 import React, { useEffect, useState } from "react";
@@ -46,9 +47,8 @@ export default function HomePage() {
   const [dashboardView, setDashboardView] = useState("ongoing");
   const [userPickedView, setUserPickedView] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [eventType, setEventType] = useState("Birthday");
+  const [eventType, setEventType] = useState("Wedding");
   const [otherEventType, setOtherEventType] = useState("");
-  const [moodTheme, setMoodTheme] = useState<EventMoodId>("emerald");
   const [eventTitle, setEventTitle] = useState("");
   const [date, setDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -123,7 +123,7 @@ export default function HomePage() {
         body: JSON.stringify({
           eventType,
           otherEventType: eventType === "Other" ? otherEventType : undefined,
-          moodTheme,
+          moodTheme: "emerald",
           eventTitle,
           date: startObj.toISOString(),
           endDate: endObj.toISOString(),
@@ -205,11 +205,9 @@ export default function HomePage() {
                 Plan together. Invite effortlessly. Celebrate any occasion.
               </h1>
               <p className="text-sm sm:text-base text-rose-100 leading-relaxed max-w-xl">
-                From birthdays, anniversaries, and housewarmings to weddings,
-                Diwali get-togethers, and reunions — track who’s invited and
-                remaining, plan with co-admins, vote in your Close Family room,
-                share photos on your Celebration Page, and manage ₹ budgets and
-                vendor bookings.
+                Bring your wedding celebrations together: add your schedule,
+                choose invitation cards, invite guests over WhatsApp and track
+                every RSVP in one place.
               </p>
 
               <div className="pt-2 flex flex-wrap items-center gap-3">
@@ -233,7 +231,7 @@ export default function HomePage() {
                     openAuthModal({
                       title: "Guest & Family Sign In",
                       subtitle:
-                        "Continue with Google to join your Celebration Page and authorized family spaces.",
+                        "Continue with Google to see your invitations and manage your RSVPs.",
                     })
                   }
                   className="inline-flex items-center gap-2 rounded-xl bg-white/15 border border-white/30 px-5 py-3 text-sm font-semibold text-white hover:bg-white/25 transition"
@@ -294,7 +292,7 @@ export default function HomePage() {
                       Invited vs. Remaining Tracker
                     </h3>
                     <p className="text-sm text-stone-600 leading-relaxed">
-                      Organize Family, Friends, Colleagues, or Host Sides in one master list. Always see at a glance who is already invited, who is remaining, and who confirmed RSVP with headcount.
+                      Add guests with their name and mobile number. See who is remaining to invite, who is awaiting an RSVP, and who has confirmed.
                     </p>
                   </div>
                   <img
@@ -310,7 +308,7 @@ export default function HomePage() {
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
-                    <span>Filter by guest circle, expected party size, and send directly over WhatsApp</span>
+                    <span>Select guests and send the overall or a ceremony invitation directly over WhatsApp</span>
                   </li>
                 </ul>
               </div>
@@ -324,14 +322,11 @@ export default function HomePage() {
                 <div className="h-2.5 w-full rounded-full bg-stone-100 overflow-hidden">
                   <div className="h-full w-[79%] rounded-full bg-emerald-600" />
                 </div>
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900">Close Family · 64</span>
-                  <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">Friends · 72</span>
-                  <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-medium text-stone-700">Colleagues · 44</span>
-                </div>
+
               </div>
             </article>
 
+            {DEFERRED_EVENT_FEATURES_ENABLED && <>
             {/* Card 2: Celebration Social Page */}
             <article className="group rounded-3xl border border-amber-200/80 bg-gradient-to-br from-white via-white to-amber-50/50 p-6 sm:p-8 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-6">
               <div className="space-y-4">
@@ -450,7 +445,9 @@ export default function HomePage() {
                 </div>
               </div>
             </article>
+            </>}
 
+            {DEFERRED_EVENT_FEATURES_ENABLED && <>
             {/* Card 4: Co-Admins, ₹ Budget & Vendors */}
             <article className="group rounded-3xl border border-indigo-200/80 bg-gradient-to-br from-white via-white to-indigo-50/40 p-6 sm:p-8 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-6">
               <div className="space-y-4">
@@ -515,6 +512,7 @@ export default function HomePage() {
                 </div>
               </div>
             </article>
+            </>}
           </div>
         </section>
 
@@ -538,23 +536,23 @@ export default function HomePage() {
             {[
               {
                 num: "1",
-                title: "Create Any Occasion",
-                desc: "Choose your occasion, pick a festive mood, add your schedule, and upload your invitation card.",
+                title: "Create Your Event",
+                desc: "Add your wedding dates and venue, then complete your ceremony details and invitation cards.",
               },
               {
                 num: "2",
                 title: "Invite & Track Remaining",
-                desc: "Organize guest circles, add co-admins, and track exactly who is invited vs. remaining.",
+                desc: "Add guests by name and number, then choose which invitation to send.",
               },
               {
                 num: "3",
-                title: "Plan Together Privately",
-                desc: "Vote on venues, themes & menus in your inner circle, assign tasks, and track ₹ budgets.",
+                title: "Track RSVP Replies",
+                desc: "See who is still waiting to reply and who has confirmed Yes or No.",
               },
               {
                 num: "4",
                 title: "Celebrate Together",
-                desc: "Guests RSVP with planned dates, post moments, and upload photos to shared albums.",
+                desc: "Guests open their personal invitation, see the schedule, and share their RSVP.",
               },
             ].map((step) => (
               <li
@@ -720,23 +718,6 @@ export default function HomePage() {
                 </p>
                 <div className="mt-5 flex flex-wrap gap-2.5">
                   <Link
-                    className="card-primary"
-                    href={`/events/${w.slug}/social`}
-                  >
-                    <Sparkles size={15} />
-                    Celebration Social Page
-                    <ArrowRight size={15} />
-                  </Link>
-                  {w.canAccessFamily && (
-                    <Link
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100 transition"
-                      href={`/events/${w.slug}/family`}
-                    >
-                      <HeartHandshake size={15} className="text-amber-700" />
-                      Close Family Room
-                    </Link>
-                  )}
-                  <Link
                     className="card-secondary"
                     href={
                       w.myInviteToken
@@ -746,12 +727,7 @@ export default function HomePage() {
                   >
                     Invitation &amp; RSVP
                   </Link>
-                  <Link
-                    className="card-secondary"
-                    href={`/events/${w.slug}/updates`}
-                  >
-                    Live updates ({w.updatesCount})
-                  </Link>
+
                 </div>
               </article>
             ))
@@ -853,18 +829,7 @@ export default function HomePage() {
                           : "Manage event"}
                         <ArrowRight size={16} />
                       </Link>
-                      <Link
-                        className="card-secondary"
-                        href={`/events/${w.slug}/social`}
-                      >
-                        Celebration Page
-                      </Link>
-                      <Link
-                        className="card-secondary"
-                        href={`/events/${w.slug}/family`}
-                      >
-                        Close Family
-                      </Link>
+
                     </div>
                   </article>
                 );
@@ -933,7 +898,7 @@ export default function HomePage() {
             <form onSubmit={handleCreateWedding} className="space-y-3.5">
               <label className="block text-xs font-semibold text-stone-700">Occasion / Event Type *
                 <select value={eventType} onChange={e => setEventType(e.target.value)} className="mt-1 w-full rounded-xl border border-stone-300 p-3 bg-white">
-                  {EVENT_TYPES.map((type) => (
+                  {AVAILABLE_EVENT_TYPES.map((type) => (
                     <option key={type} value={type}>
                       {type}
                     </option>
@@ -941,50 +906,6 @@ export default function HomePage() {
                 </select>
               </label>
 
-              {eventType === "Other" && (
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Name Your Occasion *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Retirement Dinner, Mundan, Graduation Party"
-                    value={otherEventType}
-                    onChange={(e) => setOtherEventType(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-rose-600 focus:outline-none"
-                  />
-                </div>
-              )}
-
-              <div>
-                <span className="block text-xs font-semibold text-stone-700 mb-1.5">
-                  Celebration Mood
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {EVENT_MOODS.map((m) => {
-                    const active = moodTheme === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setMoodTheme(m.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                          active
-                            ? "border-rose-700 bg-rose-50 text-rose-900"
-                            : "border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
-                        }`}
-                      >
-                        <span
-                          className="h-3 w-3 rounded-full border border-black/10"
-                          style={{ background: m.swatch }}
-                        />
-                        {m.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
               <p className="text-xs text-stone-500">Step 1 of 2 · Create your event, then complete its details and invitation.</p>
 
               <div>
@@ -994,7 +915,7 @@ export default function HomePage() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Mom’s 60th Birthday, Housewarming, or Aarav & Diya’s Wedding"
+                  placeholder="e.g. Mohit Weds Reena"
                   value={eventTitle}
                   onChange={(e) => setEventTitle(e.target.value)}
                   className="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-rose-600 focus:outline-none"

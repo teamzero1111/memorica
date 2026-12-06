@@ -3,21 +3,17 @@
 import React from "react";
 import { CheckCircle2, Clock, Users } from "lucide-react";
 import { GuestDTO } from "@/lib/types";
-import { GUEST_GROUPS, GuestGroupId } from "@/lib/format";
+import { guestInvitationStage } from "@/lib/guest-invitation-stage";
 
 export default function InviteProgressTracker({
   guests,
-  activeGroup,
-  onSelectGroup,
   onQuickFilterRemaining,
 }: {
   guests: GuestDTO[];
-  activeGroup: GuestGroupId | "all";
-  onSelectGroup: (group: GuestGroupId | "all") => void;
   onQuickFilterRemaining: () => void;
 }) {
   const total = guests.length;
-  const invited = guests.filter((g) => g.invitationStatus !== "not_shared").length;
+  const invited = guests.filter((g) => guestInvitationStage(g) !== "remaining").length;
   const remaining = total - invited;
   const pct = total > 0 ? Math.round((invited / total) * 100) : 0;
 
@@ -104,38 +100,6 @@ export default function InviteProgressTracker({
         </div>
       </div>
 
-      {/* Indian Family Side / Circle Filter Chips */}
-      <div className="flex flex-wrap items-center gap-1.5 pt-1">
-        <button
-          type="button"
-          onClick={() => onSelectGroup("all")}
-          className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-            activeGroup === "all"
-              ? "bg-rose-700 text-white"
-              : "bg-white border border-stone-200 text-stone-700 hover:bg-stone-50"
-          }`}
-        >
-          All Circles ({total})
-        </button>
-        {GUEST_GROUPS.map((grp) => {
-          const count = guests.filter((g) => g.guestGroup === grp.id).length;
-          if (count === 0 && activeGroup !== grp.id) return null;
-          return (
-            <button
-              key={grp.id}
-              type="button"
-              onClick={() => onSelectGroup(grp.id)}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                activeGroup === grp.id
-                  ? "bg-rose-700 text-white"
-                  : "bg-white border border-stone-200 text-stone-700 hover:bg-stone-50"
-              }`}
-            >
-              {grp.label} ({count})
-            </button>
-          );
-        })}
-      </div>
     </section>
   );
 }

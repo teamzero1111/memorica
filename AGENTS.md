@@ -6,6 +6,14 @@
 
 ## 1. Product Vision & Experience Principles
 
+### Current release scope (December 6, 2026)
+- Offer **Wedding only** in event creation while retaining the event-type field and existing occasion data for future expansion. Use the default emerald mood without a mood picker.
+- Setup: mandatory groom/bride names, optional custom ceremony breakup, then a mandatory overall invitation card. Each ceremony can explicitly reuse the overall card or select its own. No required or editable invitation message; WhatsApp uses the approved template.
+- Manual guests require name and mobile; email is optional. Hide family-side and expected-size fields.
+- Guest lists open on **Remaining**. Invited guests without replies appear in **RSVP pending**, responses in **Yes/No**; retain existing Maybe responses. Do not enable RSVP reminder sends until a separate template is approved.
+- Hide social/photos, close-family planning, budgets, bookings and live updates from the normal journey. Preserve their stored data and server permissions. These release decisions take precedence over the broader future vision below.
+
+
 ### Core Product Pitch — Built for Any Occasion
 - **Any occasion, one shared home**: Memorica is **not** a wedding-only tool. Hosts can use it for **any celebration or gathering** — birthdays, anniversaries, housewarmings (Griha Pravesh), baby showers & naming ceremonies, engagements, weddings, festival get-togethers (Diwali, Holi, Eid), family reunions, graduations, office offsites, and community milestones.
 - **Primary market**: Indian audiences & global Indian families who love celebrating together across single-evening gatherings and multi-day celebrations.

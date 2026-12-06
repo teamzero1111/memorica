@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Crown, HeartHandshake, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { Crown, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import CountryPhoneInput from "@/components/CountryPhoneInput";
 import { RoleInviteDTO, TeamMemberDTO, encodeUserHintHeader } from "@/lib/types";
@@ -19,7 +19,6 @@ export default function TeamAccessManager({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [role, setRole] = useState<"co_admin" | "close_family">("close_family");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState(false);
@@ -35,9 +34,8 @@ export default function TeamAccessManager({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Unable to load team access.");
       setIsOwner(Boolean(data.isOwner));
-      setMembers(data.members || []);
-      setInvites(data.invites || []);
-      if (!data.isOwner) setRole("close_family");
+      setMembers((data.members || []).filter((member: TeamMemberDTO) => member.role === "owner" || member.role === "co_admin"));
+      setInvites((data.invites || []).filter((invite: RoleInviteDTO) => invite.role === "co_admin"));
     } catch (e) {
       setError(true);
       setNotice(e instanceof Error ? e.message : "Could not load team access.");
@@ -68,13 +66,13 @@ export default function TeamAccessManager({
           name,
           email: email || undefined,
           phone: phone || undefined,
-          role: isOwner ? role : "close_family",
+          role: "co_admin",
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not add member.");
-      setMembers(data.members || []);
-      setInvites(data.invites || []);
+      setMembers((data.members || []).filter((member: TeamMemberDTO) => member.role === "owner" || member.role === "co_admin"));
+      setInvites((data.invites || []).filter((invite: RoleInviteDTO) => invite.role === "co_admin"));
       setName("");
       setEmail("");
       setPhone("");
@@ -86,35 +84,6 @@ export default function TeamAccessManager({
     } catch (err) {
       setError(true);
       setNotice(err instanceof Error ? err.message : "Failed to invite member.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleRoleChange(
-    targetUserId: string,
-    nextRole: "co_admin" | "close_family"
-  ) {
-    setBusy(true);
-    setNotice("");
-    setError(false);
-    try {
-      const res = await fetch(`/api/weddings/${weddingId}/roles`, {
-        method: "PATCH",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          ...encodeUserHintHeader(user),
-        },
-        body: JSON.stringify({ userId: targetUserId, role: nextRole }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not update role.");
-      setMembers(data.members || []);
-      setNotice("Member role updated.");
-    } catch (err) {
-      setError(true);
-      setNotice(err instanceof Error ? err.message : "Could not update role.");
     } finally {
       setBusy(false);
     }
@@ -135,8 +104,8 @@ export default function TeamAccessManager({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not revoke access.");
-      setMembers(data.members || []);
-      setInvites(data.invites || []);
+      setMembers((data.members || []).filter((member: TeamMemberDTO) => member.role === "owner" || member.role === "co_admin"));
+      setInvites((data.invites || []).filter((invite: RoleInviteDTO) => invite.role === "co_admin"));
       setNotice("Access updated.");
     } catch (err) {
       setError(true);
@@ -149,7 +118,7 @@ export default function TeamAccessManager({
   if (loading) {
     return (
       <div className="rounded-2xl border border-stone-200 bg-white p-6 text-sm text-stone-500">
-        Loading family &amp; organizer access...
+        Loading organizer access...
       </div>
     );
   }
@@ -157,40 +126,28 @@ export default function TeamAccessManager({
   return (
     <div className="space-y-6">
       {/* Role Explanation Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4">
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-1.5">
           <div className="flex items-center gap-2 text-sm font-bold text-emerald-900">
             <ShieldCheck className="h-4 w-4 text-emerald-700" />
-            Co-Admin (Family Organizer)
+            Co-Admin
           </div>
           <p className="text-xs text-stone-600 leading-relaxed">
-            Full planning access: manage guest lists, share invitations, track budgets
-            (₹) &amp; vendor bookings, publish updates, and join the Close Family room.
-            Cannot delete the event.
+            Help manage event details, guest lists and invitations. Only the owner can delete the event or change organizer access.
           </p>
         </div>
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-1.5">
-          <div className="flex items-center gap-2 text-sm font-bold text-amber-950">
-            <HeartHandshake className="h-4 w-4 text-amber-700" />
-            Close Family (Inner Circle)
-          </div>
-          <p className="text-xs text-stone-600 leading-relaxed">
-            Private access to the Close Family Planning Room (live polls &amp; voting,
-            family discussions, shared checklists) plus the Celebration Social Page.
-            Does not see finance or booking records.
-          </p>
-        </div>
+
       </div>
 
       {/* Add Co-Admin / Close Family Form */}
-      <section className="rounded-2xl border border-stone-200 bg-white p-5 sm:p-6 shadow-sm space-y-4">
+      {isOwner && <section className="rounded-2xl border border-stone-200 bg-white p-5 sm:p-6 shadow-sm space-y-4">
         <div className="flex items-center gap-2.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-50 text-rose-700">
             <UserPlus className="h-5 w-5" />
           </div>
           <div>
             <h2 className="font-serif text-lg font-bold text-stone-900">
-              Add Family Co-Admin or Close Family Member
+              Add a Co-Admin
             </h2>
             <p className="text-xs text-stone-500">
               Enter their email or +91 mobile number so everyone stays on the same page.
@@ -213,28 +170,7 @@ export default function TeamAccessManager({
                 className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-rose-600 focus:outline-none"
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Access Level *
-              </label>
-              <select
-                value={isOwner ? role : "close_family"}
-                onChange={(e) =>
-                  setRole(e.target.value as "co_admin" | "close_family")
-                }
-                disabled={!isOwner}
-                className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm focus:border-rose-600 focus:outline-none"
-              >
-                <option value="close_family">
-                  Close Family (Private Planning Room &amp; Voting)
-                </option>
-                {isOwner && (
-                  <option value="co_admin">
-                    Co-Admin (Full Organizer, Guests, Budget &amp; Bookings)
-                  </option>
-                )}
-              </select>
-            </div>
+
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -280,12 +216,12 @@ export default function TeamAccessManager({
             </p>
           )}
         </form>
-      </section>
+      </section>}
 
       {/* Active Team & Close Family List */}
       <section className="rounded-2xl border border-stone-200 bg-white p-5 sm:p-6 shadow-sm space-y-4">
         <h3 className="font-serif text-lg font-bold text-stone-900">
-          Active Organizers &amp; Close Family ({members.length})
+          Active Organizers ({members.length})
         </h3>
         <div className="divide-y divide-stone-100">
           {members.map((m) => (
@@ -318,25 +254,8 @@ export default function TeamAccessManager({
                 </div>
               </div>
 
-              {m.role !== "owner" && (isOwner || m.role === "close_family") && (
+              {m.role !== "owner" && isOwner && (
                 <div className="flex items-center gap-2">
-                  {isOwner && (
-                    <select
-                      aria-label={`Change role for ${m.name}`}
-                      value={m.role}
-                      disabled={busy}
-                      onChange={(e) =>
-                        handleRoleChange(
-                          m.userId,
-                          e.target.value as "co_admin" | "close_family"
-                        )
-                      }
-                      className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-stone-700"
-                    >
-                      <option value="co_admin">Co-Admin</option>
-                      <option value="close_family">Close Family</option>
-                    </select>
-                  )}
                   <button
                     type="button"
                     disabled={busy}
@@ -376,7 +295,7 @@ export default function TeamAccessManager({
                       {[inv.email, inv.phone].filter(Boolean).join(" • ")}
                     </div>
                   </div>
-                  {(isOwner || inv.role === "close_family") && (
+                  {isOwner && (
                     <button
                       type="button"
                       disabled={busy}

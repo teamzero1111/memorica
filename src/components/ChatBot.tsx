@@ -1,5 +1,6 @@
 "use client";
 
+import { isVisibleHostTab } from "@/lib/event-navigation";
 import React, { useState, useEffect, useRef } from "react";
 import {
   MessageCircle,
@@ -62,8 +63,10 @@ export default function ChatBot({
   hostedEvents: hostedEventsProp = [],
   onOpenEvent,
   onNavigateTab,
+  launcherHidden = false,
 }: {
   weddingId?: string;
+  launcherHidden?: boolean;
   onCreateEvent?: () => void;
   hostedEvents?: ChatEvent[];
   onOpenEvent?: (eventId: string) => void;
@@ -113,7 +116,7 @@ export default function ChatBot({
       {
         id: "1",
         role: "bot",
-        text: "👋 Hello! I'm Memorica's celebration assistant. I can help you with event setup, guests, budget, family planning, and more. What would you like to do?",
+        text: "👋 Hello! I'm Memorica's celebration assistant. I can help you with event setup, guests, invitations, and RSVPs. What would you like to do?",
         timestamp: new Date().toISOString(),
       },
     ]);
@@ -194,7 +197,7 @@ export default function ChatBot({
       [/overview/, "overview"],
     ];
     const tabMatch = tabMatches.find(([pattern]) => pattern.test(lowerText));
-    if (tabMatch && /\b(open|go to|show|take me|navigate|manage|edit)\b/.test(lowerText)) {
+    if (tabMatch && isVisibleHostTab(tabMatch[1]) && /\b(open|go to|show|take me|navigate|manage|edit)\b/.test(lowerText)) {
       onNavigateTab?.(tabMatch[1]);
       setMessages((prev) => [...prev, {
         id: String(Date.now()),
@@ -415,8 +418,8 @@ export default function ChatBot({
                     <Sparkles className="h-4 w-4" /> Your celebration copilot
                   </span>
                   {weddingId
-                    ? "Ask me about event setup, guests, invitations, budget, family planning, social updates, or the next step."
-                    : "Create an event first, then I can guide setup, guests, invitations, RSVPs, family planning, finance, and vendors."}
+                    ? "Ask me about event setup, guests, invitations, RSVPs, or the next step."
+                    : "Create an event first, then I can guide setup, guests, invitations, and RSVPs."}
                 </div>
               )}
               {messages.map((msg) => (
@@ -476,7 +479,7 @@ export default function ChatBot({
 
             {weddingId && (
               <div className="no-scrollbar flex gap-2 overflow-x-auto border-b border-emerald-100 bg-white px-3 py-2">
-                {([["setup", "Setup"], ["guests", "Guests"], ["share", "Invite"], ["budget", "Budget"], ["social", "Social"], ["family", "Family"], ["bookings", "Bookings"], ["team", "Team"], ["updates", "Updates"], ["analytics", "Insights"]] as Array<[ChatbotStep, string]>).map(([tab, label]) => (
+                {([["setup", "Setup"], ["guests", "Guests"], ["share", "Invite"], ["budget", "Budget"], ["social", "Social"], ["family", "Family"], ["bookings", "Bookings"], ["team", "Team"], ["updates", "Updates"], ["analytics", "Insights"]] as Array<[ChatbotStep, string]>).filter(([tab]) => isVisibleHostTab(tab)).map(([tab, label]) => (
                   <button
                     type="button"
                     key={tab}
@@ -517,10 +520,10 @@ export default function ChatBot({
         </div>
       )}
 
-      <button
+      {(!launcherHidden || isConnected) && <button
         type="button"
         onClick={() => setIsConnected((prev) => !prev)}
-        className="fixed bottom-[calc(78px+env(safe-area-inset-bottom))] right-4 z-[997] flex min-h-14 items-center gap-2.5 rounded-full border border-emerald-200 bg-emerald-950 px-4 py-3 text-white shadow-[0_12px_30px_rgba(6,78,59,0.28)] sm:bottom-5 sm:right-5"
+        className="fixed bottom-[calc(78px+env(safe-area-inset-bottom))] right-4 z-30 flex min-h-14 items-center gap-2.5 rounded-full border border-emerald-200 bg-emerald-950 px-4 py-3 text-white shadow-[0_12px_30px_rgba(6,78,59,0.28)] sm:bottom-5 sm:right-5"
         aria-label={isConnected ? "Close Memorica Assistant" : "Open Memorica Assistant"}
         aria-expanded={isConnected}
       >
@@ -531,7 +534,7 @@ export default function ChatBot({
           <span className="block text-[9px] font-bold uppercase tracking-[0.16em] text-emerald-200">Memorica</span>
           <span className="block text-xs font-bold">Ask Assistant</span>
         </span>
-      </button>
+      </button>}
     </>
   );
 }
@@ -557,7 +560,7 @@ function getActionLabel(action: McpAction): string {
 function getActionDescription(action: McpAction): string {
   const descriptions: Record<McpAction, string> = {
     add_guest: "Enter guest name, mobile (+91), and optional email",
-    update_setup: "Update event details, mood, or invitation card",
+    update_setup: "Update event details or invitation cards",
     send_whatsapp: "Select guests and confirm consent to send invitations",
     resolve_conflict: "Select conflict resolution: accept incoming, keep original, or split",
     budget_item: "Select budget category and enter amount in ₹ INR",

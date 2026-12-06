@@ -56,6 +56,8 @@ export async function getGeminiGuidance(
     
     const systemPrompt = `You are Memorica's AI celebration assistant. Help the host manage their event. 
     
+    Only Wedding creation is available. Mood is automatic. Setup is couple names, optional custom ceremonies, then mandatory overall invitation card with per-ceremony reuse or specific cards. No invitation message input. Guests default to Remaining, then RSVP pending after invitation and Yes/No after replying. Budget, bookings, close-family, social/photos and live updates are hidden. Do not suggest them. WhatsApp RSVP reminders are not available yet.
+
     Current event state:
     - Event Type: ${wedding.eventType} - ${wedding.eventTitle}
     - Mood: ${wedding.moodTheme}
@@ -134,7 +136,7 @@ function ruleBasedGuidanceFallback(
       const guests: any[] = guestsRes.ok ? (await guestsRes.json()).guests || [] : [];
       
       // Build state for rule-based guidance
-      const missing = ["Event date range", "Venue", "Groom's name", "Bride's name", "Invitation message", "Overall invitation card"]; // simplified
+      const missing = ["Event date range", "Venue", "Groom's name", "Bride's name", "Overall invitation card"]; // simplified
       const guestCount = guests.length;
       const attendingCount = guests.filter((g: any) => g.rsvpStatus === "yes").length;
       const guestSummary = guestCount > 0 ? `${guestCount} guests invited${attendingCount > 0 ? ` • ${attendingCount} attending` : ""}` : "No guests invited yet";
@@ -166,16 +168,16 @@ Missing: ${missing.join(", ")}
       } else if (/mood|haldi|mehndi|sangeet|reception/.test(lower)) {
         if (missing.some((m) => m.includes("Sub-event"))) {
           resolve({
-            text: `You still need to add ceremony/sub-event details. ${missing.filter((m) => m.includes("Sub-event")).join(", ")}. Step 2: Mood & ceremony timeline?`,
+            text: `You still need to add ceremony/sub-event details. ${missing.filter((m) => m.includes("Sub-event")).join(", ")}. Step 2: Event breakup (optional)?`,
             type: "guidance",
           });
         } else {
-          resolve({ text: "Mood & ceremony setup is complete!", type: "status" });
+          resolve({ text: "Event breakup is optional. Use Add custom ceremony to add separate functions.", type: "status" });
         }
       } else if (/card|upload|invitation/.test(lower)) {
-        if (missing.some((m) => m.includes("Invitation message") || m.includes("Overall invitation card"))) {
+        if (missing.some((m) => /invitation card/i.test(m))) {
           resolve({
-            text: `You still need: ${missing.filter((m) => m.includes("Invitation message") || m.includes("Overall invitation card")).join(", ")}. Step 3: Invitation message & card upload.`,
+            text: `You still need: ${missing.filter((m) => /invitation card/i.test(m)).join(", ")}. Step 3: Overall invitation and ceremony cards.`,
             type: "guidance",
           });
         } else {

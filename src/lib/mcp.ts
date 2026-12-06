@@ -181,17 +181,17 @@ function ruleBasedGuidance(
   if (/mood|haldi|mehndi|sangeet|reception|ceremony/.test(lower)) {
     if (state.missingEssentials.some((m) => m.includes("Sub-event"))) {
       return {
-        text: `You still need to add ceremony/sub-event details. ${state.missingEssentials.filter((m) => m.includes("Sub-event")).join(", ")}. Would you like to go to Step 2: Mood & ceremony timeline?`,
+        text: `You still need to add ceremony/sub-event details. ${state.missingEssentials.filter((m) => m.includes("Sub-event")).join(", ")}. Would you like to go to Step 2: Event breakup (optional)?`,
         type: "guidance",
       };
     }
-    return { text: "Mood & ceremony setup is complete!", type: "status" };
+    return { text: "Event breakup is optional. Use Add custom ceremony if you need separate functions.", type: "status" };
   }
 
   if (/card|upload|invitation/.test(lower)) {
-    if (state.missingEssentials.some((m) => m.includes("Invitation message") || m.includes("Overall invitation card"))) {
+    if (state.missingEssentials.some((m) => /invitation card/i.test(m))) {
       return {
-        text: `You still need: ${state.missingEssentials.filter((m) => m.includes("Invitation message") || m.includes("Overall invitation card")).join(", ")}. Step 3: Invitation message & card upload.`,
+        text: `You still need: ${state.missingEssentials.filter((m) => /invitation card/i.test(m)).join(", ")}. Step 3: Overall invitation and ceremony cards.`,
         type: "guidance",
       };
     }
@@ -263,7 +263,7 @@ export async function getMcpGuidance(
         canAccessFamily: false,
         canAccessSocial: false,
         canViewUpdates: false,
-        missingEssentials: ["Event date range", "Venue", "Groom's name", "Bride's name", "Invitation message", "Overall invitation card"],
+        missingEssentials: ["Event date range", "Venue", "Groom's name", "Bride's name", "Overall invitation card"],
         invitedCount: 0,
         attendingCount: 0,
         remainingCount: 0,
@@ -299,13 +299,13 @@ export async function getMcpGuidance(
 
         const systemPrompt = `You are Memorica's AI celebration assistant. Help the host manage their event using these capabilities:
 
-1. Setup journey (3 steps): Couple & names → Mood & ceremonies → Invitation message & card
+1. Setup journey (3 steps): Couple & names → Optional custom ceremonies → Overall invitation and ceremony cards
 2. Guest management: Add guests, RSVP, conflicts, groups, filters
 3. WhatsApp invitations: Consent-gated sends, duplicate prevention
-4. Budget & vendors: ₹ INR tracking, categories, vendor bookings
-5. Close family: Polls, tasks, private planning
-6. Social & updates: Posts, reactions, photo albums
-7. Host workspace: 11 tabs with specific actions
+4. Budget, bookings, close-family rooms, social/photos and live updates are hidden for now. Do not suggest them.
+5. Mood is automatic; invitation messages are not editable or required.
+6. Overall invitation card is mandatory. Each ceremony can inherit it or use its own card.
+7. Guests open on Remaining; invited guests await replies in RSVP pending. RSVP reminder sending is not available yet.
 8. Role-based access: Owner/Co-Admin/Close Family/Guest permissions
 9. PII protection: Never display full emails/phones/trackens
 10. Indian formatting: +91 numbers, ₹1,50,000 style
@@ -401,7 +401,7 @@ IMPORTANT: All write operations must be grounded in verified RBAC. Never suggest
       canAccessFamily: false,
       canAccessSocial: false,
       canViewUpdates: false,
-      missingEssentials: ["Event date range", "Venue", "Groom's name", "Bride's name", "Invitation message", "Overall invitation card"],
+      missingEssentials: ["Event date range", "Venue", "Groom's name", "Bride's name", "Overall invitation card"],
       invitedCount: 0,
       attendingCount: 0,
       remainingCount: 0,
