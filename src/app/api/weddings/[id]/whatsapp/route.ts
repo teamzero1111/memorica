@@ -14,16 +14,25 @@ async function accessFor(id:string) {
   const access = await getWeddingAccess(id,user.id);
   return whatsappHostAuthorized(user, access.canManage) && access.wedding ? {user,wedding:access.wedding} : null;
 }
-export async function GET(_req:NextRequest,{params}:{params:{id:string}}) {
+export async function GET(req:NextRequest,{params}:{params:{id:string}}) {
   const access = await accessFor(params.id);
   if (!access) return NextResponse.json({error:"A verified event organizer account is required."},{status:403});
   const config = whatsappConfig();
   const connectionReady = !config.missing.length;
   const connectionMissing = config.missing;
   const weddingMissing = config.weddingTemplate ? (access.wedding.eventType !== "Wedding" ? ["a wedding event for the configured template"] : !access.wedding.setup.groomName.trim() || !access.wedding.setup.brideName.trim() ? ["groom and bride names in event details"] : []) : [];
-  const missing = [...connectionMissing,...weddingMissing];
-  const deliveries = await prisma.whatsAppInvitation.findMany({where:{guest:{weddingId:access.wedding.id}},select:{guestId:true,invitationKey:true,status:true,error:true,updatedAt:true}});
-  return NextResponse.json({testRecipients:whatsappTestRecipients(),weddingTemplate:config.weddingTemplate,connectionReady,connectionMissing,weddingMissing,ready:!missing.length,missing,deliveries});
+  const missing = Array.from(new Set([...connectionMissing, ...weddingMissing, ...missingEventDetails(access.wedding)]));
+  const suffix = req.nextUrl.searchParams.get("recipientLastFour");
+  if (suffix && !/^\d{4}$/.test(suffix)) return NextResponse.json({error:"Use the last four digits of the recipient number."},{status:400});
+  const rows = await prisma.whatsAppInvitation.findMany({where:{guest:{weddingId:access.wedding.id}},select:{guestId:true,invitationKey:true,status:true,error:true,messageId:true,recipient:true,createdAt:true,updatedAt:true}});
+  const deliveries = rows.map(({recipient,...delivery}) => ({...delivery,recipientLastFour:recipient.replace(/\D/g, "").slice(-4)}));
+  const guests = suffix ? await prisma.guest.findMany({where:{weddingId:access.wedding.id,phone:{endsWith:suffix}},select:{id:true,phone:true}}) : [];
+  const guestChecks = guests.map(guest => {
+    let phoneReady = false;
+    try { validateIdentifier(guest.phone || "", "phone"); phoneReady = true; } catch { /* No phone values exposed. */ }
+    return {guestId:guest.id,recipientLastFour:suffix,phoneReady};
+  });
+  return NextResponse.json({eventId:access.wedding.id,eventTitle:access.wedding.eventTitle,organizerEmail:access.user.email,testRecipients:whatsappTestRecipients(),weddingTemplate:config.weddingTemplate,connectionReady,connectionMissing,weddingMissing,ready:!missing.length,missing,guestChecks,deliveries});
 }
 export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
   const access = await accessFor(params.id);

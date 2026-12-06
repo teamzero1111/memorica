@@ -850,7 +850,13 @@ export default function HostWeddingWorkspacePage() {
             </div>}
             {guests.length > 0 && <div className="space-y-3">
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" aria-label="Select all visible guests" checked={filteredGuests.length > 0 && filteredGuests.every(g=>selectedGuestIds.includes(g.id))} disabled={!filteredGuests.length} onChange={e=>setSelectedGuestIds(prev=>e.target.checked?Array.from(new Set([...prev,...filteredGuests.map(g=>g.id)])):prev.filter(id=>!filteredGuests.some(g=>g.id===id)))}/>Select all visible guests</label>
-              <GuestInvitationActions wedding={wedding} guests={filteredGuests.filter(g=>selectedGuestIds.includes(g.id))} onCompleted={async ids=>{setSelectedGuestIds(prev=>prev.filter(id=>!ids.includes(id)));await loadWorkspace();}}/>
+              <GuestInvitationActions wedding={wedding} guests={filteredGuests.filter(g=>selectedGuestIds.includes(g.id))} onCompleted={async ids => {
+                setSelectedGuestIds(prev => prev.filter(id => !ids.includes(id)));
+                const response = await fetch(`/api/weddings/${wedding.id}/guests`, { cache: "no-store" });
+                const data = await response.json();
+                if (!response.ok) throw new Error("Could not refresh guest statuses.");
+                setGuests(data.guests || []);
+              }}/>
             </div>}
 
             {filteredGuests.length === 0 ? (

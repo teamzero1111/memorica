@@ -21,20 +21,22 @@ function load(file, mocks = {}) {
   for (const key of Object.keys(process.env)) if (key.startsWith("WHATSAPP_")) delete process.env[key];
   Object.assign(process.env, { WHATSAPP_ACCESS_TOKEN:"test-only", WHATSAPP_PHONE_NUMBER_ID:"123456",
     WHATSAPP_INVITATION_TEMPLATE:"memorica_wedding_celebration", MEMORICA_PUBLIC_URL:"https://memorica.example" });
-  let currentUser = null, sends = 0;
+  let currentUser = null, sends = 0, missingDetails = [], deliveryRows = [], guestRows = [];
   const verified = id => ({ id, email:`${id}@gmail.com`, googleSub:`google-${id}`, accountStatus:"verified" });
   const transport = load("src/lib/whatsapp.ts");
   const route = load("src/app/api/weddings/[id]/whatsapp/route.ts", {
     "@/lib/auth": { getAuthenticatedUserFromCookies:async () => currentUser },
     "@/lib/db": { getWeddingAccess:async (id, userId) => ({
       canManage: (id === "event-a" && ["owner-a","coadmin"].includes(userId)) || (id === "event-b" && userId === "owner-b"),
-      wedding: {id, slug:id,eventType:"Wedding",setup:{groomName:"Test Groom",brideName:"Test Bride"}},
+      wedding: {id, slug:id,eventTitle:"Test wedding",eventType:"Wedding",setup:{groomName:"Test Groom",brideName:"Test Bride"}},
     }) },
-    "@/lib/event-setup": { missingEventDetails:() => [], invitationOptions:() => [{key:"overall",title:"Test wedding"}] },
+    "@/lib/event-setup": { missingEventDetails:() => missingDetails, invitationOptions:() => [{key:"overall",title:"Test wedding"}] },
     "@/lib/whatsapp": {...transport,sendWhatsAppInvitation:async () => { sends++; return "wamid.mock-only"; }},
     "@/lib/prisma": {prisma:{
-      guest:{findFirst:async ({where}) => ({id:where.id,weddingId:where.weddingId,name:"Test Guest",phone:"+919876543210",inviteToken:"test-invite",invitationStatus:"not_shared"}),update:async () => ({})},
-      whatsAppInvitation:{findMany:async () => [],create:async () => ({id:"test-reservation"}),update:async () => ({})},
+      guest:{findFirst:async ({where}) => ({id:where.id,weddingId:where.weddingId,name:"Test Guest",phone:"+919876543210",inviteToken:"test-invite",invitationStatus:"not_shared"}),update:async () => ({}),findMany:async ({where}) => {
+        assert.equal(where.weddingId,"event-a"); assert.equal(where.phone.endsWith,"3210"); return guestRows;
+      }},
+      whatsAppInvitation:{findMany:async ({where}) => {assert.equal(where.guest.weddingId,currentUser.id === "owner-b" ? "event-b" : "event-a"); return deliveryRows;},create:async () => ({id:"test-reservation"}),update:async () => ({})},
       $transaction:async values => Promise.all(values),
     }},
   });
@@ -48,6 +50,26 @@ function load(file, mocks = {}) {
     assert.equal((await send(id)).status,200);
   }
   assert.equal(sends,3, "Different verified organizers work without per-host configuration");
+  currentUser=verified("owner-a");
+  const statusRequest = query => route.GET(new NextRequest(`https://memorica.example/api/weddings/event-a/whatsapp${query}`),{params:{id:"event-a"}});
+  missingDetails=["Overall invitation card"];
+  const incomplete=await (await statusRequest("")).json();
+  assert.equal(incomplete.connectionReady,true);
+  assert.equal(incomplete.ready,false,"Readiness must include every event requirement enforced by POST");
+  assert(incomplete.missing.includes("Overall invitation card"));
+  assert.equal((await send("event-a")).status,400);
+  missingDetails=[];
+  deliveryRows=[{guestId:"test-guest",invitationKey:"overall",status:"accepted",messageId:"wamid.mock-only",recipient:"+919876543210",createdAt:"2026-12-06T15:45:00Z",updatedAt:"2026-12-06T15:45:01Z",error:null}];
+  guestRows=[{id:"test-guest",phone:"+919876543210"},{id:"invalid-guest",phone:"3210"}];
+  const diagnostic=await (await statusRequest("?recipientLastFour=3210")).json();
+  assert.equal(diagnostic.eventId,"event-a"); assert.equal(diagnostic.eventTitle,"Test wedding");
+  assert.equal(diagnostic.organizerEmail,currentUser.email);
+  assert.deepEqual(diagnostic.guestChecks.map(g=>g.phoneReady),[true,false]);
+  assert.equal(diagnostic.deliveries[0].recipientLastFour,"3210");
+  assert.equal(diagnostic.deliveries[0].messageId,"wamid.mock-only");
+  assert.equal(diagnostic.deliveries[0].status,"accepted","Never substitute delivered for provider acceptance");
+  assert(!JSON.stringify(diagnostic).includes("9876543210"),"Diagnostics must not expose recipient phone numbers");
+  assert.equal((await statusRequest("?recipientLastFour=bad")).status,400);
   currentUser=verified("owner-a"); assert.equal((await send("event-a",false)).status,400);
   for (const user of [null,verified("guest"),verified("owner-b"),{...verified("owner-a"),accountStatus:"pending"},{...verified("owner-a"),googleSub:null}]) {
     currentUser=user;
