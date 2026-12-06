@@ -43,9 +43,14 @@ function deploy(url, direct = "") {
       env: environment(manual.url), stdio: "pipe",
     });
     const manualUser = await manual.client.user.create({ data: { name: "Manually initialized database" } });
+    const legacyWedding = await manual.client.wedding.create({ data: { ownerUserId: manualUser.id, slug: "legacy-event", eventTitle: "Legacy event", coupleNames: "Couple", date: new Date("2026-12-10"), venue: "Test venue" } });
+    await manual.client.$executeRawUnsafe(`INSERT INTO "Guest" ("id", "weddingId", "name", "inviteToken", "updatedAt") VALUES ('legacy-guest', '${legacyWedding.id}', 'Preserved legacy guest', 'legacy-token', CURRENT_TIMESTAMP)`);
     result = deploy(manual.url);
     assert.equal(result.status, 0, result.output);
     assert(result.output.includes("recording migration history"));
+    const preservedGuest = await manual.client.guest.findUnique({where:{id:"legacy-guest"}});
+    assert.equal(preservedGuest.name, "Preserved legacy guest");
+    assert.equal(preservedGuest.addedByUserId, null);
     assert(await manual.client.user.findUnique({ where: { id: manualUser.id } }));
     const history = await manual.client.$queryRawUnsafe('SELECT COUNT(*)::int AS count FROM "_prisma_migrations" WHERE migration_name = \'20261202000000_initial_postgresql\' AND finished_at IS NOT NULL');
     assert.equal(history[0].count, 1);
@@ -97,7 +102,7 @@ function deploy(url, direct = "") {
     assert.equal(duplicateIndexes.length,0);
 
     const orphan = await tablesOnly("orphans");
-    await orphan.client.guest.create({data:{name:"Retain orphan record",weddingId:"missing-wedding"}});
+    await orphan.client.$executeRawUnsafe(`INSERT INTO "Guest" ("id", "weddingId", "name", "inviteToken", "updatedAt") VALUES ('orphan-guest', 'missing-wedding', 'Retain orphan record', 'orphan-token', CURRENT_TIMESTAMP)`);
     result = deploy(orphan.url);
     assert.notEqual(result.status,0);
     assert(result.output.includes("repair was rolled back"));

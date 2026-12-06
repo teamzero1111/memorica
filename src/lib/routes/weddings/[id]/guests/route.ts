@@ -35,6 +35,7 @@ export async function GET(
 
   const rows = await prisma.guest.findMany({
     where: { weddingId: access.wedding.id },
+    include: { addedBy: { select: { name: true } } },
     orderBy: { createdAt: "desc" },
   });
 
@@ -122,6 +123,7 @@ export async function POST(
 
     const rows = await prisma.guest.findMany({
       where: { weddingId: access.wedding.id },
+      include: { addedBy: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
     });
 
@@ -193,7 +195,8 @@ export async function PATCH(
 
       const rows = await prisma.guest.findMany({
         where: { weddingId },
-        orderBy: { createdAt: "desc" },
+        include: { addedBy: { select: { name: true } } },
+      orderBy: { createdAt: "desc" },
       });
 
       return NextResponse.json({
@@ -215,7 +218,8 @@ export async function PATCH(
 
       const rows = await prisma.guest.findMany({
         where: { weddingId },
-        orderBy: { createdAt: "desc" },
+        include: { addedBy: { select: { name: true } } },
+      orderBy: { createdAt: "desc" },
       });
 
       return NextResponse.json({
@@ -249,7 +253,8 @@ export async function PATCH(
       });
       const rows = await prisma.guest.findMany({
         where: { weddingId },
-        orderBy: { createdAt: "desc" },
+        include: { addedBy: { select: { name: true } } },
+      orderBy: { createdAt: "desc" },
       });
       return NextResponse.json({ guests: rows.map(mapGuestToDTO) });
     }
@@ -265,7 +270,8 @@ export async function PATCH(
 
       const rows = await prisma.guest.findMany({
         where: { weddingId },
-        orderBy: { createdAt: "desc" },
+        include: { addedBy: { select: { name: true } } },
+      orderBy: { createdAt: "desc" },
       });
 
       return NextResponse.json({

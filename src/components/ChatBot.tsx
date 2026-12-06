@@ -479,7 +479,7 @@ export default function ChatBot({
 
             {weddingId && (
               <div className="no-scrollbar flex gap-2 overflow-x-auto border-b border-emerald-100 bg-white px-3 py-2">
-                {([["setup", "Setup"], ["guests", "Guests"], ["share", "Invite"], ["budget", "Budget"], ["social", "Social"], ["family", "Family"], ["bookings", "Bookings"], ["team", "Team"], ["updates", "Updates"], ["analytics", "Insights"]] as Array<[ChatbotStep, string]>).filter(([tab]) => isVisibleHostTab(tab)).map(([tab, label]) => (
+                {([["setup", "Setup"], ["guests", "Guests & Invitations"], ["share", "Cards"], ["budget", "Budget"], ["social", "Social"], ["family", "Family"], ["bookings", "Bookings"], ["team", "Team"], ["updates", "Updates"], ["analytics", "Insights"]] as Array<[ChatbotStep, string]>).filter(([tab]) => isVisibleHostTab(tab)).map(([tab, label]) => (
                   <button
                     type="button"
                     key={tab}

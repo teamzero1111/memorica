@@ -95,7 +95,7 @@ export function mapWeddingToDTO(w: Wedding): WeddingDTO {
   };
 }
 
-export function mapGuestToDTO(g: Guest): GuestDTO {
+export function mapGuestToDTO(g: Guest & { addedBy?: { name: string } | null }): GuestDTO {
   const conflict: GuestConflictDTO | null =
     g.hasConflict && g.conflictReason
       ? {
@@ -128,6 +128,8 @@ export function mapGuestToDTO(g: Guest): GuestDTO {
     sharePlannedDates: g.sharePlannedDates,
     linkedUserId: g.linkedUserId,
     source: g.source as GuestSource,
+    addedByUserId: g.addedByUserId,
+    addedByName: g.addedBy?.name || null,
     hasConflict: g.hasConflict,
     conflict,
     createdAt: g.createdAt.toISOString(),
@@ -299,7 +301,7 @@ export async function linkUserToMatchingGuestRecords(
 
   // Also claim any pending Co-Admin or Close Family role invites matching this verified user
   const pendingInvites = await prisma.eventRoleInvite.findMany({
-    where: { status: "pending" },
+    where: { status: "pending", requiresAcceptance: false },
   });
   const rank: Record<string, number> = {
     guest: 1,
@@ -534,7 +536,7 @@ export async function getWeddingAccess(
 
   // Auto-claim pending role invites for this event if contact matches
   const pendingInvites = await prisma.eventRoleInvite.findMany({
-    where: { weddingId: wedding.id, status: "pending" },
+    where: { weddingId: wedding.id, status: "pending", requiresAcceptance: false },
   });
   const matchingInvite = pendingInvites.find(
     (inv) =>
@@ -966,6 +968,7 @@ export async function addGuestsToWedding(params: {
   if (params.invitationKey && !choices.some(option => option.key === params.invitationKey)) throw new Error("Select an available invitation card for these guests.");
   const existingGuests = await prisma.guest.findMany({
     where: { weddingId: wedding.id },
+    include: { addedBy: { select: { name: true } } },
   });
 
   const allUsers = await prisma.user.findMany();
@@ -1028,7 +1031,9 @@ export async function addGuestsToWedding(params: {
         rsvpStatus: "pending",
         linkedUserId: matchingUser?.id || null,
         source: params.source,
+        addedByUserId: params.ownerUserId,
       },
+      include: { addedBy: { select: { name: true } } },
     });
 
     workingGuests.push(createdGuest);

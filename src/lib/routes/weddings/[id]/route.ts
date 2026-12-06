@@ -47,6 +47,7 @@ export async function GET(
     const [guestRows, updateRows, analyticsRows] = await Promise.all([
       prisma.guest.findMany({
         where: { weddingId: wedding.id },
+        include: { addedBy: { select: { name: true } } },
         orderBy: { createdAt: "desc" },
       }),
       prisma.eventUpdate.findMany({

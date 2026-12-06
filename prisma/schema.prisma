@@ -26,6 +26,7 @@ model User {
   memberships         EventMembership[]
   linkedGuests        Guest[]
   authoredUpdates     EventUpdate[]
+  addedGuests         Guest[]           @relation("GuestAddedBy")
   sessions            Session[]
   roleInvitesSent     EventRoleInvite[] @relation("RoleInviteSender")
   socialPosts         SocialPost[]
@@ -116,6 +117,8 @@ model Guest {
   sharePlannedDates        Boolean   @default(true)
   linkedUserId             String?
   linkedUser               User?     @relation(fields: [linkedUserId], references: [id], onDelete: SetNull)
+  addedByUserId            String?
+  addedBy                  User?     @relation("GuestAddedBy", fields: [addedByUserId], references: [id], onDelete: SetNull)
   source                   String    @default("manual")     // "manual" | "contact_picker" | "file_import" | "self_rsvp"
   hasConflict              Boolean   @default(false)
   conflictReason           String?
@@ -132,6 +135,7 @@ model Guest {
   @@index([weddingId, email])
   @@index([weddingId, phone])
   @@index([linkedUserId])
+  @@index([weddingId, addedByUserId])
 }
 
 model EventUpdate {
@@ -217,6 +221,15 @@ model EventRoleInvite {
   phone           String?
   role            String   // "co_admin" | "close_family"
   status          String   @default("pending") // "pending" | "accepted" | "revoked"
+  requiresAcceptance Boolean @default(false)
+  coAdminKey       String? @unique
+  acceptTokenHash  String? @unique
+  expiresAt        DateTime?
+  acceptedAt       DateTime?
+  emailStatus      String @default("not_sent")
+  emailMessageId   String?
+  emailAttemptId   String?
+  emailLastAttemptAt DateTime?
   invitedByUserId String
   invitedBy       User     @relation("RoleInviteSender", fields: [invitedByUserId], references: [id], onDelete: Cascade)
   createdAt       DateTime @default(now())

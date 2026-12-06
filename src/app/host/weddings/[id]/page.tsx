@@ -4,13 +4,12 @@ import { guestInvitationStage } from "@/lib/guest-invitation-stage";
 import MobileEventNav, { HostTab } from "@/components/MobileEventNav";
 import ContactImport from "@/components/guests/ContactImport";
 import GuestInvitationActions from "@/components/GuestInvitationActions";
-import WhatsAppInvitations from "@/components/WhatsAppInvitations";
 import ChatBot from "@/components/ChatBot";
 import EventCreatedCelebration from "@/components/EventCreatedCelebration";
-import EventSetupForm, { MediaPreview } from "@/components/EventSetupForm";
+import EventSetupForm from "@/components/EventSetupForm";
 import InviteProgressTracker from "@/components/guests/InviteProgressTracker";
 import TeamAccessManager from "@/components/roles/TeamAccessManager";
-import { missingEventDetails, invitationOptions } from "@/lib/event-setup";
+import { missingEventDetails } from "@/lib/event-setup";
 import {
   formatCountdownLabel,
   formatShortDate,
@@ -26,6 +25,7 @@ import {
   AnalyticsEventDTO,
   GuestDTO,
   WeddingDTO,
+  TeamMemberDTO,
   encodeUserHintHeader,
   formatWeddingDateRange,
 } from "@/lib/types";
@@ -71,6 +71,8 @@ export default function HostWeddingWorkspacePage() {
   const [isOwner, setIsOwner] = useState(false);
   const [myRoleLabel, setMyRoleLabel] = useState<"Owner" | "Co-Admin">("Owner");
   const [guests, setGuests] = useState<GuestDTO[]>([]);
+  const [organizers, setOrganizers] = useState<TeamMemberDTO[]>([]);
+  const [organizerFilter, setOrganizerFilter] = useState("all");
   const [analytics, setAnalytics] = useState<AnalyticsEventDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [accessError, setAccessError] = useState<string | null>(null);
@@ -119,9 +121,6 @@ export default function HostWeddingWorkspacePage() {
   const [manualEmail, setManualEmail] = useState("");
   const [manualPhone, setManualPhone] = useState("");
   const [selectedGuestIds, setSelectedGuestIds] = useState<string[]>([]);
-  const [whatsAppGuestId, setWhatsAppGuestId] = useState("");
-  const [shareRequest, setShareRequest] = useState<{guest?: GuestDTO; mode: "copy" | "web_share" | "whatsapp"} | null>(null);
-  const [shareInvitationKey, setShareInvitationKey] = useState("");
   const [addingGuest, setAddingGuest] = useState(false);
   const manualNameInputRef = useRef<HTMLInputElement>(null);
 
@@ -130,8 +129,7 @@ export default function HostWeddingWorkspacePage() {
   const [rsvpFilter, setRsvpFilter] = useState<
     "all" | "remaining" | "invited" | "yes" | "maybe" | "no" | "pending" | "conflicts"
   >("remaining");
-  useEffect(() => { setSelectedGuestIds([]); }, [rsvpFilter, guestSearch]);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  useEffect(() => { setSelectedGuestIds([]); }, [rsvpFilter, guestSearch, organizerFilter]);
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
@@ -159,6 +157,11 @@ export default function HostWeddingWorkspacePage() {
       setIsOwner(Boolean(data.isOwner));
       setMyRoleLabel(data.detailedRole === "co_admin" ? "Co-Admin" : "Owner");
       setGuests(data.guests || []);
+      const teamResponse = await fetch(`/api/weddings/${params.id}/roles`, { cache: "no-store" }).catch(() => null);
+      if (teamResponse?.ok) {
+        const team = await teamResponse.json().catch(() => ({ members: [] }));
+        setOrganizers(team.members || []);
+      }
       setAnalytics(data.analytics || []);
 
     } catch {
@@ -272,70 +275,6 @@ export default function HostWeddingWorkspacePage() {
     }
   };
 
-  const handleShareInvite = (opts: {guest?: GuestDTO; mode: "copy" | "web_share" | "whatsapp"}) => {
-    setShareInvitationKey(opts.guest?.invitationKey || "");
-    setShareRequest(opts);
-  };
-  const executeShareInvite = async (opts: {
-    guest?: GuestDTO;
-    mode: "copy" | "web_share" | "whatsapp";
-  }) => {
-    if (!wedding) return;
-    if (missingEventDetails(wedding).length) { showToast("error", "Complete event details before inviting contacts."); return; }
-    const choice = invitationOptions(wedding).find(o => o.key === shareInvitationKey);
-    if (!choice) { showToast("error", "Choose an invitation card first."); return; }
-    const query = new URLSearchParams({invitation: choice.key});
-    if (opts.guest) query.set("guest", opts.guest.inviteToken);
-    const url = `${window.location.origin}/invite/${wedding.slug}?${query}`;
-
-    const shareText = opts.guest
-      ? `Hi ${opts.guest.name}, you are warmly invited to ${choice.title}! View the invitation and RSVP here: ${url}`
-      : `You are warmly invited to ${choice.title}! View the invitation and RSVP here: ${url}`;
-
-    if (opts.mode === "web_share" && navigator.share) {
-      try {
-        await navigator.share({
-          title: `${choice.title} — Invitation`,
-          text: shareText,
-          url,
-        });
-      } catch {
-        return;
-      }
-    } else if (opts.mode === "whatsapp") {
-      window.open(
-        `https://wa.me/?text=${encodeURIComponent(shareText)}`,
-        "_blank",
-        "noopener,noreferrer"
-      );
-    } else {
-      await navigator.clipboard.writeText(url);
-      const copyKey = opts.guest ? opts.guest.id : "general";
-      setCopiedId(copyKey);
-      setTimeout(() => setCopiedId(null), 2500);
-    }
-
-    await fetch(`/api/weddings/${wedding.id}/guests`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "mark_shared",
-        invitationKey: choice.key,
-        guestId: opts.guest?.id,
-        channel: opts.mode,
-      }),
-    });
-
-    setShareRequest(null);
-    await loadWorkspace();
-    showToast(
-      "info",
-      opts.guest
-        ? `Invitation link copied for ${opts.guest.name}.`
-        : "Invitation link ready to share."
-    );
-  };
-
   const handleResolveConflict = async (
     guestId: string,
     resolution: "accept_incoming" | "keep_original" | "split_into_new_guest"
@@ -425,12 +364,16 @@ export default function HostWeddingWorkspacePage() {
     );
   }
 
-  const conflictGuests = guests.filter((g) => Boolean(g.hasConflict && g.conflict));
-  const remainingGuestsCount = guests.filter(
+  const scopedGuests = guests.filter(guest => organizerFilter === "all" || (organizerFilter === "earlier" ? !guest.addedByUserId : guest.addedByUserId === organizerFilter));
+  const conflictGuests = scopedGuests.filter((g) => Boolean(g.hasConflict && g.conflict));
+  const remainingGuestsCount = scopedGuests.filter(
     (g) => guestInvitationStage(g) === "remaining"
   ).length;
 
-  const filteredGuests = guests.filter((g) => {
+  const organizerNames = new Map<string, string>();
+  organizers.filter(member => member.role === "owner" || member.role === "co_admin").forEach(member => organizerNames.set(member.userId, `${member.name}${member.role === "owner" ? " (Host)" : ""}`));
+  guests.forEach(guest => { if (guest.addedByUserId && !organizerNames.has(guest.addedByUserId)) organizerNames.set(guest.addedByUserId, guest.addedByName || "Former organizer"); });
+  const filteredGuests = scopedGuests.filter((g) => {
     if (rsvpFilter === "invited" && guestInvitationStage(g) === "remaining") return false;
     if (rsvpFilter === "conflicts" && !g.hasConflict) return false;
     if (!["all", "invited", "conflicts"].includes(rsvpFilter) && guestInvitationStage(g) !== rsvpFilter) return false;
@@ -444,19 +387,19 @@ export default function HostWeddingWorkspacePage() {
   });
 
   const stats = {
-    total: guests.length,
-    yes: guests.filter((g) => g.rsvpStatus === "yes").length,
-    maybe: guests.filter((g) => g.rsvpStatus === "maybe").length,
-    no: guests.filter((g) => g.rsvpStatus === "no").length,
-    pending: guests.filter((g) => guestInvitationStage(g) === "pending").length,
-    sharedOrMore: guests.filter((g) => g.invitationStatus !== "not_shared")
+    total: scopedGuests.length,
+    yes: scopedGuests.filter((g) => g.rsvpStatus === "yes").length,
+    maybe: scopedGuests.filter((g) => g.rsvpStatus === "maybe").length,
+    no: scopedGuests.filter((g) => g.rsvpStatus === "no").length,
+    pending: scopedGuests.filter((g) => guestInvitationStage(g) === "pending").length,
+    sharedOrMore: scopedGuests.filter((g) => g.invitationStatus !== "not_shared")
       .length,
-    openedOrMore: guests.filter(
+    openedOrMore: scopedGuests.filter(
       (g) =>
         g.invitationStatus === "opened" || g.invitationStatus === "responded"
     ).length,
-    responded: guests.filter((g) => g.invitationStatus === "responded").length,
-    registered: guests.filter((g) => Boolean(g.linkedUserId)).length,
+    responded: scopedGuests.filter((g) => g.invitationStatus === "responded").length,
+    registered: scopedGuests.filter((g) => Boolean(g.linkedUserId)).length,
   };
 
   return (
@@ -554,7 +497,7 @@ export default function HostWeddingWorkspacePage() {
             { id: "setup" as HostTab, label: "Setup", icon: Edit3, badge: null },
             {
               id: "guests" as HostTab,
-              label: `Guests (${guests.length})`,
+              label: `Guests & Invitations (${guests.length})`,
               icon: Users,
               badge:
                 conflictGuests.length > 0
@@ -565,7 +508,7 @@ export default function HostWeddingWorkspacePage() {
             },
             {
               id: "share" as HostTab,
-              label: "Share & WhatsApp",
+              label: "Invitation cards",
               icon: Share2,
               badge: null,
             },
@@ -640,7 +583,7 @@ export default function HostWeddingWorkspacePage() {
       {activeTab === "guests" && !missingEventDetails(wedding).length && (
         <div className="space-y-6">
           <InviteProgressTracker
-            guests={guests}
+            guests={scopedGuests}
             onQuickFilterRemaining={() => setRsvpFilter("remaining")}
           />
 
@@ -831,7 +774,14 @@ export default function HostWeddingWorkspacePage() {
           </div>
 
           <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <label className="block min-w-0 text-sm font-medium sm:w-64">Added by organizer
+                <select value={organizerFilter} onChange={event => setOrganizerFilter(event.target.value)} className="mt-1 min-h-12 w-full rounded-xl border border-stone-300 bg-white p-3">
+                  <option value="all">All organizers</option>
+                  {Array.from(organizerNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                  {guests.some(guest => !guest.addedByUserId) && <option value="earlier">Added before tracking / guest RSVPs</option>}
+                </select>
+              </label>
               <div className="relative flex-1 w-full sm:max-w-sm">
                 <Search className="h-4 w-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -843,6 +793,7 @@ export default function HostWeddingWorkspacePage() {
                 />
               </div>
 
+            </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
@@ -851,7 +802,7 @@ export default function HostWeddingWorkspacePage() {
                     { id: "yes", label: `Yes (${stats.yes})` },
                     ...(stats.maybe ? [{ id: "maybe", label: `Maybe (${stats.maybe})` }] : []),
                     { id: "no", label: `No (${stats.no})` },
-                    { id: "all", label: `All (${guests.length})` },
+                    { id: "all", label: `All (${scopedGuests.length})` },
                     ...(conflictGuests.length > 0
                       ? [
                           {
@@ -891,7 +842,6 @@ export default function HostWeddingWorkspacePage() {
                   </button>
                 ))}
               </div>
-            </div>
 
             {rsvpFilter === "pending" && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
               <p className="text-sm text-amber-950">These guests have been invited and haven’t replied yet. WhatsApp acceptance does not confirm delivery.</p>
@@ -961,6 +911,7 @@ export default function HostWeddingWorkspacePage() {
 
                       </div>
 
+                      <p className="text-xs text-emerald-800">{g.addedByName ? `Added by ${g.addedByName}` : g.source === "self_rsvp" ? "Joined through an invitation" : "Added before organizer tracking"}</p>
                       <div className="text-xs text-stone-500 flex flex-wrap items-center gap-3">
                         {g.email && <span>{g.email}</span>}
                         {g.phone && <span>{g.phone}</span>}
@@ -1003,22 +954,7 @@ export default function HostWeddingWorkspacePage() {
         </div>
       )}
 
-      {/* TAB 2: INVITATION CARDS & SHARE INVITATIONS */}
-      {activeTab === "share" && <div className="space-y-6">
-        <WhatsAppInvitations key={`${wedding.id}:${whatsAppGuestId}`} wedding={wedding} guests={guests} initialGuestId={whatsAppGuestId} onSent={loadWorkspace} onWeddingUpdated={syncUpdatedWedding} onOpenSetup={() => setActiveTab("setup")} />
-        <EventSetupForm mode="invitations" wedding={wedding} onSaved={syncUpdatedWedding} onInvite={() => setActiveTab("guests")} />
-        {!missingEventDetails(wedding).length && <section className="rounded-2xl bg-white border p-6"><h2 className="font-semibold mb-4">Share your invitation</h2><div className="flex flex-wrap gap-3">
-          <button className="rounded-xl bg-rose-700 text-white px-4 py-3" onClick={() => handleShareInvite({mode:"copy"})}>Choose card & copy link</button>
-          <button className="rounded-xl border px-4 py-3" onClick={() => handleShareInvite({mode:"web_share"})}>Share using device</button>
-          <button className="rounded-xl border px-4 py-3" onClick={() => handleShareInvite({mode:"whatsapp"})}>Open WhatsApp</button>
-        </div></section>}
-      </div>}
-      {shareRequest && <div className="sheet-overlay fixed inset-0 z-50 bg-stone-950/40 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" aria-label="Choose invitation card"><div className="sheet-panel bg-[#ffffff] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 max-w-lg w-full max-h-[90dvh] overflow-auto space-y-4">
-        <h2 className="text-xl font-semibold">Which invitation would you like to share?</h2>
-        <label className="block">Event invitation<select className="mt-2 w-full rounded-xl border p-3" value={shareInvitationKey} onChange={e => setShareInvitationKey(e.target.value)}><option value="">Choose an event or sub-event</option>{invitationOptions(wedding).map(o => <option key={o.key} value={o.key}>{o.title}</option>)}</select></label>
-        {invitationOptions(wedding).filter(o => o.key === shareInvitationKey).map(o => <MediaPreview key={o.key} asset={o.card} />)}
-        <div className="flex gap-3"><button className="border rounded-xl px-4 py-2" onClick={() => setShareRequest(null)}>Cancel</button><button disabled={!invitationOptions(wedding).some(o => o.key === shareInvitationKey)} className="bg-rose-700 text-white rounded-xl px-4 py-2 disabled:opacity-50" onClick={() => executeShareInvite(shareRequest).catch(e => showToast("error", e.message || "Unable to share invitation"))}>Continue with selected invitation</button></div>
-      </div></div>}
+      {activeTab === "share" && <EventSetupForm mode="invitations" wedding={wedding} onSaved={syncUpdatedWedding} onInvite={() => setActiveTab("guests")} />}
 
       {activeTab === "team" && <TeamAccessManager weddingId={wedding.id} />}
 

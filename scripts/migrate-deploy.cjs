@@ -29,21 +29,22 @@ function deployDatabase(env = process.env) {
     if (result.error) throw new Error("Could not run the database migration command.");
     return { status: result.status, stdout: result.stdout, output: redact(result.stdout + result.stderr) };
   };
-  const diff = url => run(["migrate", "diff", "--from-schema-datasource", schema,
-    "--to-schema-datamodel", schema, "--exit-code"], url);
+  const diff = (url, targetSchema = schema) => run(["migrate", "diff", "--from-schema-datasource", schema,
+    "--to-schema-datamodel", targetSchema, "--exit-code"], url);
 
   let migration = run(["migrate", "deploy"], migrationUrl);
   // Finish only missing additive structures from the initial migration, then
   // baseline only after verifying the complete schema. Never reset existing data.
   const initial = "20261202000000_initial_postgresql";
+  const initialSchema = path.resolve("prisma/migrations", initial, "schema.prisma");
   const migrationDirs = fs.readdirSync(path.resolve("prisma/migrations"), { withFileTypes: true })
     .filter(entry => entry.isDirectory()).map(entry => entry.name);
   if (migration.status !== 0 && /\bP3005\b/.test(migration.output) &&
-      migrationDirs.length === 1 && migrationDirs[0] === initial) {
-    let existing = diff(migrationUrl);
+      migrationDirs.includes(initial) && fs.existsSync(initialSchema)) {
+    let existing = diff(migrationUrl, initialSchema);
     if (existing.status === 2) {
       const script = run(["migrate", "diff", "--from-schema-datasource", schema,
-        "--to-schema-datamodel", schema, "--script"], migrationUrl);
+        "--to-schema-datamodel", initialSchema, "--script"], migrationUrl);
       const initialSql = fs.readFileSync(path.resolve("prisma/migrations", initial, "migration.sql"), "utf8");
       const repair = script.status === 0 ? additiveRepairSql(script.stdout, initialSql) : null;
       if (repair) {
@@ -53,7 +54,7 @@ function deployDatabase(env = process.env) {
           console.error(completed.output);
           throw new Error("Could not complete missing database structures. The repair was rolled back; existing records were not deleted. Review duplicate values or missing referenced records in the database.");
         }
-        existing = diff(migrationUrl);
+        existing = diff(migrationUrl, initialSchema);
       } else {
         console.error("The existing schema needs changes beyond missing tables, indexes or foreign keys. Automatic repair was refused; manual review is required.");
       }

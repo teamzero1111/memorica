@@ -123,6 +123,8 @@ export interface GuestDTO {
   sharePlannedDates: boolean;
   linkedUserId: string | null;
   source: GuestSource;
+  addedByUserId: string | null;
+  addedByName: string | null;
   hasConflict: boolean;
   conflict: GuestConflictDTO | null;
   createdAt: string;
@@ -191,6 +193,8 @@ export interface RoleInviteDTO {
   phone: string | null;
   role: "co_admin" | "close_family";
   status: "pending" | "accepted" | "revoked";
+  emailStatus: string;
+  expiresAt: string | null;
   createdAt: string;
 }
 

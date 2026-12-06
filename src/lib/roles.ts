@@ -1,3 +1,4 @@
+import { inviteCoAdmin } from "./co-admin-invitations";
 import { prisma } from "./prisma";
 import {
   emailsMatch,
@@ -79,6 +80,8 @@ export async function listEventTeam(
     phone: inv.phone,
     role: inv.role === "co_admin" ? "co_admin" : "close_family",
     status: inv.status as "pending" | "accepted" | "revoked",
+    emailStatus: inv.emailStatus,
+    expiresAt: inv.expiresAt?.toISOString() || null,
     createdAt: inv.createdAt.toISOString(),
   }));
 
@@ -92,16 +95,14 @@ export async function inviteEventMember(params: {
   email?: string | null;
   phone?: string | null;
   role: "co_admin" | "close_family";
-}): Promise<{ activatedImmediately: boolean }> {
+}): Promise<{ activatedImmediately: boolean; emailStatus?: string }> {
+  if (params.role === "co_admin") return inviteCoAdmin(params);
   const access = await getWeddingAccess(params.weddingId, params.actorUserId);
   if (!access.wedding || !access.canManage) {
     throw new Error("Forbidden: Only event organizers can invite family or admins.");
   }
-  if (params.role !== "co_admin" && params.role !== "close_family") {
+  if (params.role !== "close_family") {
     throw new Error("Choose either Co-Admin or Close Family role.");
-  }
-  if (params.role === "co_admin" && !access.isOwner) {
-    throw new Error("Only the event owner can add or change Co-Admins.");
   }
 
   const name = params.name.trim().slice(0, 120);

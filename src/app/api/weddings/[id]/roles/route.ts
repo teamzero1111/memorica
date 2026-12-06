@@ -1,3 +1,6 @@
+import { emailCoAdminInvitation } from "@/lib/co-admin-invitations";
+import { coAdminEmailConfiguration } from "@/lib/co-admin-email";
+import { prisma } from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUserFromCookies } from "@/lib/auth";
 import {
@@ -8,6 +11,8 @@ import {
 } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+export const maxDuration = 30;
 
 export async function GET(
   _req: NextRequest,
@@ -17,9 +22,9 @@ export async function GET(
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const data = await listEventTeam(params.id, user.id);
-    return NextResponse.json(data);
+    return NextResponse.json({ ...data, emailConfigured: coAdminEmailConfiguration().ready });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unable to load team access.";
+    const message = err instanceof Error && !err.name.startsWith("Prisma") ? err.message : "Unable to load team access.";
     return NextResponse.json(
       { error: message },
       { status: message.startsWith("Forbidden") ? 403 : 400 }
@@ -35,6 +40,12 @@ export async function POST(
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const body = await req.json();
+    if (body.action === "resend") {
+      const invite = await prisma.eventRoleInvite.findFirst({ where: { id: String(body.inviteId || ""), weddingId: params.id } });
+      if (!invite) return NextResponse.json({ error: "Invitation not found." }, { status: 404 });
+      const result = await emailCoAdminInvitation(invite.id, user.id);
+      return NextResponse.json({ ...await listEventTeam(params.id, user.id), ...result });
+    }
     const res = await inviteEventMember({
       weddingId: params.id,
       actorUserId: user.id,
@@ -46,7 +57,7 @@ export async function POST(
     const team = await listEventTeam(params.id, user.id);
     return NextResponse.json({ ...res, ...team }, { status: 201 });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unable to invite member.";
+    const message = err instanceof Error && !err.name.startsWith("Prisma") ? err.message : "Unable to invite member.";
     return NextResponse.json(
       { error: message },
       { status: message.includes("owner") || message.startsWith("Forbidden") ? 403 : 400 }
@@ -71,7 +82,7 @@ export async function PATCH(
     const team = await listEventTeam(params.id, user.id);
     return NextResponse.json(team);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unable to update role.";
+    const message = err instanceof Error && !err.name.startsWith("Prisma") ? err.message : "Unable to update role.";
     return NextResponse.json(
       { error: message },
       { status: message.includes("owner") || message.startsWith("Forbidden") ? 403 : 400 }
@@ -97,7 +108,7 @@ export async function DELETE(
     const team = await listEventTeam(params.id, user.id);
     return NextResponse.json(team);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unable to revoke access.";
+    const message = err instanceof Error && !err.name.startsWith("Prisma") ? err.message : "Unable to revoke access.";
     return NextResponse.json(
       { error: message },
       { status: message.includes("owner") || message.startsWith("Forbidden") ? 403 : 400 }

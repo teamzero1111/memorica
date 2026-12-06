@@ -78,3 +78,6 @@ Your presence, love and blessings would mean so much to us as we begin this new 
 
 ✨ Come make memories with us!
 ```
+
+
+Wedding invitations are sent from **Guests & Invitations** after selecting guests and a card. The **Invitation cards** tab is for managing uploaded cards. Co-admin email setup is described in [co-admin-email-setup.md](./co-admin-email-setup.md).

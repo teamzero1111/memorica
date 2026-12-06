@@ -207,15 +207,9 @@ function loadTs(file) {
     assert.equal(corrected.setup.groomName,"Aarav");
     await prisma.wedding.delete({where:{id:birthday.id}});
 
-    // 3. Pending Co-Admin & Close Family role invites auto-activate on later sign-in
-    const coAdminInvite = await inviteEventMember({
-      weddingId: wedding.id,
-      actorUserId: owner.id,
-      name: "Neha Verma",
-      phone: "+91 98333 33333",
-      role: "co_admin",
-    });
-    assert.equal(coAdminInvite.activatedImmediately, false);
+    // Existing organizer memberships remain valid; new email acceptance has its own integration suite.
+    const coAdmin = await prisma.user.create({ data: { name: "Neha Verma", email: "neha@example.com", googleSub: "test-neha", phone: "+919833333333", onboardingCompleted: true } });
+    await prisma.eventMembership.create({ data: { weddingId: wedding.id, userId: coAdmin.id, role: "co_admin", membershipStatus: "active" } });
 
     const familyInvite = await inviteEventMember({
       weddingId: wedding.id,
@@ -226,14 +220,6 @@ function loadTs(file) {
     });
     assert.equal(familyInvite.activatedImmediately, false);
 
-    // Later these users sign up & call getWeddingAccess -> auto-claim activates memberships!
-    const coAdmin = await prisma.user.create({
-      data: {
-        name: "Neha Verma",
-        phone: "+919833333333",
-        onboardingCompleted: true,
-      },
-    });
     const closeFamilyUser = await prisma.user.create({
       data: {
         name: "Rajesh Uncle",

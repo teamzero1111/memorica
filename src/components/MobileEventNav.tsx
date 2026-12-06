@@ -54,8 +54,8 @@ export default function MobileEventNav({
         {(
           [
             { id: "setup", label: "Setup", icon: ClipboardList, needsReady: false },
-            { id: "guests", label: "Guests", icon: Users, needsReady: true },
-            { id: "share", label: "Invitations", icon: Share2, needsReady: false },
+            { id: "guests", label: "Guests & Invitations", icon: Users, needsReady: true },
+            { id: "share", label: "Cards", icon: Share2, needsReady: false },
 
           ] as const
         ).map(({ id, label, icon: Icon, needsReady }) => (
