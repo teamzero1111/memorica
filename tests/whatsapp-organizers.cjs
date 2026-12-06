@@ -36,7 +36,7 @@ function load(file, mocks = {}) {
       guest:{findFirst:async ({where}) => ({id:where.id,weddingId:where.weddingId,name:"Test Guest",phone:"+919876543210",inviteToken:"test-invite",invitationStatus:"not_shared"}),update:async () => ({}),findMany:async ({where}) => {
         assert.equal(where.weddingId,"event-a"); assert.equal(where.phone.endsWith,"3210"); return guestRows;
       }},
-      whatsAppInvitation:{findMany:async ({where}) => {assert.equal(where.guest.weddingId,currentUser.id === "owner-b" ? "event-b" : "event-a"); return deliveryRows;},create:async () => ({id:"test-reservation"}),update:async () => ({})},
+      whatsAppInvitation:{findMany:async ({where}) => {assert.equal(where.guest.weddingId,currentUser.id === "owner-b" ? "event-b" : "event-a"); return deliveryRows;},create:async () => ({id:"test-reservation"}),update:async () => ({}),updateMany:async () => ({count:1})},
       $transaction:async values => Promise.all(values),
     }},
   });

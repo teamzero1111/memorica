@@ -205,11 +205,14 @@ model WhatsAppInvitation {
   consentAt     DateTime
   status        String   @default("sending")
   messageId     String?
+  attemptToken  String?  @unique
+  statusAt      DateTime?
   error         String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
   @@unique([guestId, invitationKey])
+  @@index([messageId])
 }
 
 model EventRoleInvite {

@@ -4,6 +4,7 @@ import { guestInvitationStage } from "@/lib/guest-invitation-stage";
 import MobileEventNav, { HostTab } from "@/components/MobileEventNav";
 import ContactImport from "@/components/guests/ContactImport";
 import GuestInvitationActions from "@/components/GuestInvitationActions";
+import { useWhatsAppDeliveryStatus, WhatsAppDeliveryStatus } from "@/components/guests/WhatsAppDeliveryStatus";
 import ChatBot from "@/components/ChatBot";
 import EventCreatedCelebration from "@/components/EventCreatedCelebration";
 import EventSetupForm from "@/components/EventSetupForm";
@@ -56,6 +57,7 @@ export default function HostWeddingWorkspacePage() {
   const { user, loading: authLoading, openAuthModal, refreshAuth } = useAuth();
 
   const [activeTab, setActiveTab] = useState<HostTab>("setup");
+  const whatsappDelivery = useWhatsAppDeliveryStatus(params.id, !authLoading && activeTab === "guests");
   const tabContentRef = useRef<HTMLDivElement>(null);
   const handleMobileTabSelect = useCallback((tab: HostTab) => {
     if (!isVisibleHostTab(tab)) return;
@@ -848,6 +850,10 @@ export default function HostWeddingWorkspacePage() {
               <button type="button" disabled className="min-h-11 rounded-xl border border-amber-300 px-3 text-sm font-semibold opacity-60">Send RSVP reminder · Coming later</button>
               <p className="text-xs text-amber-900">A separate approved WhatsApp reminder template is needed before reminders can be sent.</p>
             </div>}
+            <div className="space-y-2">
+              <button type="button" disabled={whatsappDelivery.loading} onClick={() => { void whatsappDelivery.refresh(); }} className="min-h-11 rounded-xl border border-stone-200 px-3 text-sm font-semibold text-emerald-800 disabled:opacity-50">{whatsappDelivery.loading ? "Refreshing delivery status…" : "Refresh WhatsApp delivery status"}</button>
+              {whatsappDelivery.error && <p role="alert" className="text-sm text-red-800">{whatsappDelivery.error}</p>}
+            </div>
             {guests.length > 0 && <div className="space-y-3">
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" aria-label="Select all visible guests" checked={filteredGuests.length > 0 && filteredGuests.every(g=>selectedGuestIds.includes(g.id))} disabled={!filteredGuests.length} onChange={e=>setSelectedGuestIds(prev=>e.target.checked?Array.from(new Set([...prev,...filteredGuests.map(g=>g.id)])):prev.filter(id=>!filteredGuests.some(g=>g.id===id)))}/>Select all visible guests</label>
               <GuestInvitationActions wedding={wedding} guests={filteredGuests.filter(g=>selectedGuestIds.includes(g.id))} onCompleted={async ids => {
@@ -856,6 +862,7 @@ export default function HostWeddingWorkspacePage() {
                 const data = await response.json();
                 if (!response.ok) throw new Error("Could not refresh guest statuses.");
                 setGuests(data.guests || []);
+                await whatsappDelivery.refresh();
               }}/>
             </div>}
 
@@ -908,7 +915,7 @@ export default function HostWeddingWorkspacePage() {
                           {g.invitationStatus === "not_shared" &&
                             "Remaining · Not Yet Invited"}
                           {g.invitationStatus === "link_shared" &&
-                            "Link Shared (Delivery Unconfirmed)"}
+                            "Invitation Shared"}
                           {g.invitationStatus === "opened" &&
                             "Invitation Opened"}
                           {g.invitationStatus === "responded" &&
@@ -917,6 +924,7 @@ export default function HostWeddingWorkspacePage() {
 
                       </div>
 
+                      <WhatsAppDeliveryStatus deliveries={whatsappDelivery.deliveries.filter(delivery => delivery.guestId === g.id)}/>
                       <p className="text-xs text-emerald-800">{g.addedByName ? `Added by ${g.addedByName}` : g.source === "self_rsvp" ? "Joined through an invitation" : "Added before organizer tracking"}</p>
                       <div className="text-xs text-stone-500 flex flex-wrap items-center gap-3">
                         {g.email && <span>{g.email}</span>}

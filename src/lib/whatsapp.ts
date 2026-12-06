@@ -25,18 +25,18 @@ export function whatsappHostAuthorized(user: Pick<UserDTO,"email"|"googleSub"|"a
   return canManageEvent && user.accountStatus === "verified" && Boolean(user.googleSub?.trim()) &&
     typeof user.email === "string" && validEmail(user.email);
 }
-export function invitationPayload(input: {phone:string;name:string;title:string;url:string;groomName?:string;brideName?:string}, config = whatsappConfig()) {
+export function invitationPayload(input: {phone:string;name:string;title:string;url:string;groomName?:string;brideName?:string;attemptToken?:string}, config = whatsappConfig()) {
   const phone = validateIdentifier(input.phone, "phone").slice(1);
   // Template contract: three positional BODY parameters, no header or buttons.
   const text = (value:string) => value.replace(/\s+/g, " ").trim();
   if (config.weddingTemplate && (!input.groomName?.trim() || !input.brideName?.trim())) throw new Error("Add the groom’s and bride’s names in event details before sending.");
   const parameters = config.weddingTemplate ? [input.groomName!,input.brideName!,input.url] : [input.name,input.title,input.url];
-  return {messaging_product:"whatsapp",to:phone,type:"template",template:{name:config.template,language:{code:config.language},components:[{type:"body",parameters:parameters.map(value=>({type:"text",text:text(value)}))}]}};
+  return {messaging_product:"whatsapp",to:phone,type:"template",...(input.attemptToken ? {biz_opaque_callback_data:input.attemptToken} : {}),template:{name:config.template,language:{code:config.language},components:[{type:"body",parameters:parameters.map(value=>({type:"text",text:text(value)}))}]}};
 }
 export class WhatsAppSendError extends Error {
   constructor(message:string, public uncertain = false) { super(message); }
 }
-export async function sendWhatsAppInvitation(input: {phone:string;name:string;title:string;url:string;groomName?:string;brideName?:string}, transport: typeof fetch = fetch) {
+export async function sendWhatsAppInvitation(input: {phone:string;name:string;title:string;url:string;groomName?:string;brideName?:string;attemptToken?:string}, transport: typeof fetch = fetch) {
   const config = whatsappConfig();
   if (config.missing.length) throw new WhatsAppSendError("WhatsApp setup is incomplete.");
   return sendPayload(invitationPayload(input, config), config, transport);

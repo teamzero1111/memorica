@@ -31,6 +31,7 @@ const {whatsappConfig,whatsappHostAuthorized,invitationPayload,sendWhatsAppInvit
   const input = {phone:'+919876543210',name:'Test\nGuest',title:'Mehndi',url:'https://memorica.example/invite/test?invitation=mehndi'};
   const payload = invitationPayload(input);
   assert.equal(payload.to,'919876543210');
+  assert.equal(invitationPayload({...input,attemptToken:'a'.repeat(64)}).biz_opaque_callback_data,'a'.repeat(64));
   assert.deepEqual(payload.template.components[0].parameters.map(p=>p.text),['Test Guest','Mehndi',input.url]);
   assert.throws(()=>invitationPayload({...input,phone:'123'}));
   process.env.WHATSAPP_INVITATION_TEMPLATE='memorica_wedding_celebration';

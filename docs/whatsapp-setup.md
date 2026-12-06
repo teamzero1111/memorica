@@ -1,6 +1,6 @@
 # Memorica WhatsApp integration
 
-Each guest’s **Share invitation** button opens **Invitation Card & Share → Send through Memorica WhatsApp**, with that guest and their saved invitation card selected. No message is sent until the host confirms opt-in, reviews the invitation and presses Send. The host workspace's **Invitation Card & Share** tab also includes **Send through Memorica WhatsApp**. Select a guest and an overall/sub-event invitation, confirm opt-in, review, then send. The existing WhatsApp share option continues to work independently.
+In **Guests & Invitations**, select guests, click **Send WhatsApp invitation**, choose the overall/sub-event card, confirm opt-in, then press **Send invitation**. Copying personal links does not send messages or change guest invitation status. The Cards tab is for invitation uploads.
 
 ## Current scope
 
@@ -8,7 +8,7 @@ Each guest’s **Share invitation** button opens **Invitation Card & Share → S
 - Server checks a verified Google account and server-enforced event organizer permissions, complete event details, valid phone with country code, and selected invitation.
 - Records consent confirmation, recipient and send result in `WhatsAppInvitation`.
 - Prevents duplicate sends per guest and invitation. Explicit Meta failures can be retried; ambiguous network failures remain unconfirmed and cannot be blindly resent.
-- “Accepted” means Meta accepted the request, not delivered or read. Delivery webhooks, bulk sending, inbound replies and WhatsApp login OTPs are not implemented in this step.
+- “Accepted” means Meta accepted the request. Verified delivery reports can advance it to Sent, Delivered, Read or Failed. Refresh delivery status in Guests & Invitations to see recorded updates. Inbound replies and WhatsApp login OTPs are not implemented.
 - Sends are user-triggered only. No real messages are sent by setup or automated tests.
 
 ## Local server configuration
@@ -81,3 +81,28 @@ Your presence, love and blessings would mean so much to us as we begin this new 
 
 
 Wedding invitations are sent from **Guests & Invitations** after selecting guests and a card. The **Invitation cards** tab is for managing uploaded cards. Co-admin email setup is described in [co-admin-email-setup.md](./co-admin-email-setup.md).
+
+## Delivery and failure reports
+
+Set these **server-only Production variables in Vercel**, then redeploy:
+
+```
+WHATSAPP_APP_SECRET="App settings → Basic → App Secret for the app sending invitations"
+WHATSAPP_WEBHOOK_VERIFY_TOKEN="a privately generated random token of at least 32 characters"
+WHATSAPP_BUSINESS_ACCOUNT_ID="your WhatsApp Business Account ID"
+```
+
+The Business Account ID is optional additional validation; the existing Phone Number ID is always checked. Do not confuse the App Secret with the system-user access token. Never paste either secret into chat or commit it.
+
+In Meta Developers → Memorica → WhatsApp Configuration (or Use cases → Customize → Configuration):
+
+1. Set Callback URL to `https://YOUR_MEMORICA_HOST/api/webhooks/whatsapp`.
+2. Enter the same `WHATSAPP_WEBHOOK_VERIFY_TOKEN` value, then Verify and save.
+3. Subscribe to the `messages` webhook field.
+4. Ensure this app is subscribed to the sending WhatsApp Business Account (`/{WABA_ID}/subscribed_apps`). Setting a callback alone does not prove the account subscription exists.
+
+The callback verifies `X-Hub-Signature-256` against the exact request body using the App Secret before processing. It matches a message ID or a random per-attempt callback token, ignores other senders and unrelated messages, and never stores raw inbound messages or provider error details. Duplicate/out-of-order updates cannot regress Read/Delivered. A callback arriving before the send response cannot be overwritten by Accepted. Retried failures receive a new callback token so old reports cannot affect a new attempt. Accepted, pending and uncertain sends are not automatically retried. Opt-out failures block resend; marketing limit failures enforce at least 24 hours before an explicit retry.
+
+Until these settings and subscriptions are active, accepted records stay delivery-unconfirmed. Enabling reports does not recover historical webhook notifications, so old invitations may remain unconfirmed. Do not resend accepted invitations merely to obtain a report.
+
+References: [Meta webhook verification and signatures](https://developers.facebook.com/docs/graph-api/webhooks/getting-started), [WhatsApp message status reports](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status), [Meta error codes](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes).

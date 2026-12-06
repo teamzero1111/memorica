@@ -121,7 +121,7 @@ All access rules **must be enforced server-side** (never trust client role hints
    - Keep `src/lib/whatsapp.ts` strictly server-only; never place secrets in `NEXT_PUBLIC_` vars or return raw Meta error strings to clients.
    - Maintain atomic duplicate-send prevention (`@@unique([guestId, invitationKey])`) and explicit host consent confirmation before sending.
    - Never auto-guess or auto-split `coupleNames` into `groomName` / `brideName` for `memorica_wedding_celebration`.
-   - Keep delivery status language honest ("Accepted by WhatsApp; delivery not yet confirmed") until delivery webhooks are implemented.
+   - Keep delivery status language honest: Accepted is not delivery. Only signed Meta status reports may advance an invitation to Sent/Delivered/Read/Failed. The `/api/webhooks/whatsapp` callback requires the App Secret, a private verification token and the configured sender; activation also requires Meta's messages/WABA subscriptions. Preserve monotonic delivery updates, per-attempt correlation and no automatic resend.
 
 ---
 
