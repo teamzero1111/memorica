@@ -124,6 +124,11 @@ function loadTs(file) {
     await revokeMemberOrInvite({ weddingId: wedding.id, actorUserId: owner.id, inviteId: invite.id });
     await assert.rejects(acceptCoAdminInvitation(resentToken, member.id), /invalid/);
     delete process.env.RESEND_API_KEY;
+    const legacy = await prisma.eventRoleInvite.create({ data: { weddingId: wedding.id, invitedByUserId: owner.id, name: "Legacy family", email: "legacy-family@example.com", role: "co_admin" } });
+    const legacyResult = await emailCoAdminInvitation(legacy.id, owner.id);
+    assert.equal(legacyResult.emailStatus, "not_configured");
+    assert.equal((await prisma.eventRoleInvite.findUnique({where:{id:legacy.id}})).status, "revoked");
+    assert((await prisma.eventRoleInvite.findUnique({where:{coAdminKey:`${wedding.id}:legacy-family@example.com`}})).requiresAcceptance);
     const unsent = await inviteCoAdmin({ weddingId: wedding.id, actorUserId: owner.id, name: "Not Sent", email: "unsent@example.com" });
     assert.equal(unsent.emailStatus, "not_configured"); assert.equal(emails.length, 3);
     process.env.RESEND_API_KEY = "re_isolated_mail_test_key_never_real";

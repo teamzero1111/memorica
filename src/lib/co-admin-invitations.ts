@@ -35,11 +35,14 @@ export async function inviteCoAdmin(params: { weddingId: string; actorUserId: st
   return { activatedImmediately: false, ...result };
 }
 
-export async function emailCoAdminInvitation(inviteId: string, actorUserId: string) {
+export async function emailCoAdminInvitation(inviteId: string, actorUserId: string): Promise<{ emailStatus: string }> {
   const invite = await prisma.eventRoleInvite.findUnique({ where: { id: inviteId }, include: { wedding: true, invitedBy: { select: { name: true } } } });
-  if (!invite || !invite.requiresAcceptance || invite.role !== "co_admin") throw new CoAdminInvitationError("Co-admin invitation not found.");
+  if (!invite || invite.role !== "co_admin") throw new CoAdminInvitationError("Co-admin invitation not found.");
   if (invite.wedding.ownerUserId !== actorUserId) throw new CoAdminInvitationError("Only the event owner can email co-admin invitations.");
   if (invite.status !== "pending") throw new CoAdminInvitationError("This invitation is no longer pending.");
+  if (!invite.requiresAcceptance) {
+    return inviteCoAdmin({ weddingId: invite.weddingId, actorUserId, name: invite.name, email: invite.email });
+  }
   const config = coAdminEmailConfiguration();
   if (!config.ready) {
     await prisma.eventRoleInvite.update({ where: { id: invite.id }, data: { emailStatus: "not_configured" } });
