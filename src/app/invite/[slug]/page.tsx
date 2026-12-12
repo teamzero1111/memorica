@@ -3,6 +3,8 @@
 import { DEFERRED_EVENT_FEATURES_ENABLED } from "@/lib/event-navigation";
 import { EventSetup } from "@/lib/event-setup";
 import { MediaPreview } from "@/components/EventSetupForm";
+import { WeddingEnvelope, RoyalInvitationHero, InvitationUpdatesPrompt } from "@/components/invitations/WeddingEnvelope";
+import { PhotoInvitationDetails, InvitationPhotoGallery } from "@/components/invitations/PhotoInvitationDetails";
 import DateInput from "@/components/DateInput";
 import { FestiveLotusCrest, FestiveToranDivider } from "@/components/FestiveMotifs";
 import { EventMoodId, formatCountdownLabel, formatShortDate } from "@/lib/format";
@@ -282,8 +284,12 @@ function PublicWeddingInvitationContent() {
   }
 
   const countdownLabel = formatCountdownLabel(wedding.date, wedding.endDate);
+  const groomFamily = [wedding.setup.partnerOneMother, wedding.setup.partnerOneFather].filter(Boolean).join(" & ");
+  const brideFamily = [wedding.setup.partnerTwoMother, wedding.setup.partnerTwoFather].filter(Boolean).join(" & ");
+  const photoInvitation = wedding.setup.invitationDesign === "photo-envelope";
 
   return (
+    <WeddingEnvelope enabled={wedding.eventType === "Wedding"} brideName={wedding.setup.brideName} groomName={wedding.setup.groomName}>
     <div
       className={`min-h-screen bg-wedding-gradient py-8 px-4 mood-${
         wedding.moodTheme || "emerald"
@@ -332,7 +338,7 @@ function PublicWeddingInvitationContent() {
         )}
 
         <div className="overflow-hidden rounded-3xl border border-rose-200/80 bg-white shadow-xl">
-          <div className="mood-hero px-6 py-10 sm:px-10 sm:py-12 text-center text-white space-y-4 relative">
+          {wedding.eventType === "Wedding" ? <RoyalInvitationHero brideName={wedding.setup.brideName} groomName={wedding.setup.groomName} dateLabel={formatWeddingDate(wedding.date)} guestName={personalizedGuest?.name} photo={photoInvitation ? wedding.selectedCard.mime.startsWith("image/") ? wedding.selectedCard : wedding.setup.photos[0] : null} photoFit={wedding.setup.photoFit}/> : <div className="mood-hero px-6 py-10 sm:px-10 sm:py-12 text-center text-white space-y-4 relative">
             <FestiveLotusCrest light />
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3.5 py-1 text-[11px] font-semibold uppercase tracking-widest text-amber-200">
               <Sparkles className="h-3 w-3" />
@@ -353,15 +359,15 @@ function PublicWeddingInvitationContent() {
                 {countdownLabel}
               </span>
             </div>
-          </div>
+          </div>}
 
           <div className="p-6 sm:p-8 space-y-6">
-            {wedding.setup && <section className="space-y-5">
+            {photoInvitation ? <><PhotoInvitationDetails event={wedding}/><InvitationPhotoGallery setup={wedding.setup} coverId={wedding.selectedCard.id}/>{!wedding.selectedCard.mime.startsWith("image/") && <MediaPreview asset={wedding.selectedCard}/>}</> : wedding.setup && <section className="space-y-5">
               <h3 className="font-semibold text-lg mb-3">{wedding.selectedInvitationTitle}</h3><MediaPreview asset={wedding.selectedCard} />
               {wedding.setup.subEvents.filter(event => wedding.selectedInvitationKey === "overall" || event.id === wedding.selectedInvitationKey).map(event => <div key={event.id} className="rounded-xl bg-stone-50 p-4 mt-4"><h4 className="font-semibold">{event.name}</h4><p className="text-sm">{event.from.replace("T", " ")} – {event.to.replace("T", " ")}</p><p className="text-sm whitespace-pre-wrap">{event.remarks}</p></div>)}
               {wedding.eventType === "Wedding" && <div className="text-center text-sm text-stone-600 space-y-2">
-                <p>With the blessings of {wedding.setup.partnerOneMother} & {wedding.setup.partnerOneFather}</p>
-                <p>and {wedding.setup.partnerTwoMother} & {wedding.setup.partnerTwoFather}</p>
+                {groomFamily && <p>With the blessings of {groomFamily}</p>}
+                {brideFamily && <p>{groomFamily ? "and " : "With the blessings of "}{brideFamily}</p>}
                 <p className="font-semibold text-rose-700">{wedding.setup.coupleHashtag} {wedding.setup.otherHashtags}</p>
               </div>}
               <div className="grid grid-cols-2 gap-3">{wedding.setup.photos.map(photo => <MediaPreview key={photo.id} asset={photo} />)}</div>
@@ -372,7 +378,7 @@ function PublicWeddingInvitationContent() {
               </p>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {!photoInvitation && <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="rounded-2xl bg-rose-50/50 border border-rose-100 p-4 flex items-start gap-3">
                 <div className="rounded-xl bg-rose-100 p-2.5 text-rose-800 shrink-0">
                   <Calendar className="h-5 w-5" />
@@ -411,9 +417,11 @@ function PublicWeddingInvitationContent() {
                   </div>
                 </div>
               </div>
-            </div>
+            </div>}
 
             <FestiveToranDivider />
+
+
 
             {/* RSVP Card */}
             <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-5 sm:p-6 space-y-4">
@@ -659,6 +667,15 @@ function PublicWeddingInvitationContent() {
               </form>
             </div>
 
+            <InvitationUpdatesPrompt signedIn={Boolean(user)} canViewUpdates={Boolean(viewerAccess?.canViewUpdates)} updatesUrl={`/events/${wedding.slug}/updates`} onSignIn={() => openAuthModal({
+              title: "Stay close to the celebration",
+              subtitle: "Sign in for more details and updates on this invitation. Viewing the invitation and responding to RSVP do not require sign-in.",
+              claimInviteToken: activeInviteToken,
+              prefillName: guestName,
+              prefillEmail: guestEmail,
+              onSuccess: () => { router.push(`/events/${wedding.slug}/updates`); },
+            })}/>
+
             {/* Keep deferred spaces out of the invitation and RSVP journey. */}
             {DEFERRED_EVENT_FEATURES_ENABLED && <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-5 sm:p-6 space-y-4">
               <div className="flex items-start gap-3">
@@ -755,6 +772,7 @@ function PublicWeddingInvitationContent() {
         </div>
       </div>
     </div>
+    </WeddingEnvelope>
   );
 }
 

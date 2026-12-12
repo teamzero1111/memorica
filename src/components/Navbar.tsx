@@ -11,6 +11,9 @@ export function Navbar() {
   const { user, openAuthModal, signOut } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Let guests view their invitation before offering account access below it.
+  if (pathname.startsWith("/invite/") || pathname.startsWith("/preview/")) return null;
+
   return (
     <header className="sticky top-0 z-40 border-b border-rose-100 bg-[#ffffff]/95 backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">

@@ -20,7 +20,9 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { WeddingDTO, encodeUserHintHeader } from "@/lib/types";
-import { EventMedia, SubEvent, missingEventDetails, usesOverallInvitation } from "@/lib/event-setup";
+import { EventMedia, SubEvent, missingEventDetails, overallInvitationCard, usesOverallInvitation } from "@/lib/event-setup";
+import { prepareInvitationPhoto } from "@/lib/prepare-invitation-photo";
+import PhotoInvitationEditor from "@/components/invitations/PhotoInvitationEditor";
 import DateInput from "./DateInput";
 
 export function MediaPreview({ asset }: { asset: EventMedia }) {
@@ -92,7 +94,7 @@ export default function EventSetupForm({
   mode?: "details" | "invitations";
 }) {
   const { user } = useAuth();
-  const [setup, setSetup] = useState(wedding.setup);
+  const [setup, setSetup] = useState(() => ({...wedding.setup, invitationDesign:wedding.setup.invitationDesign || (wedding.eventType === "Wedding" && !wedding.setup.card ? "photo-envelope" as const : "uploaded" as const)}));
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadingTarget, setUploadingTarget] = useState<string | null>(null);
@@ -122,7 +124,7 @@ export default function EventSetupForm({
     if (weddingChanged) {
       prevWeddingId.current = wedding.id;
       prevWeddingUpdatedAt.current = wedding.updatedAt;
-      setSetup(wedding.setup);
+      setSetup({...wedding.setup,invitationDesign:wedding.setup.invitationDesign || (wedding.eventType === "Wedding" && !wedding.setup.card ? "photo-envelope" : "uploaded")});
       setCardNotices({});
       return;
     }
@@ -134,7 +136,7 @@ export default function EventSetupForm({
     prevWeddingUpdatedAt.current = wedding.updatedAt;
     setSetup((prev) =>
       mode === "details"
-        ? wedding.setup
+        ? {...wedding.setup,invitationDesign:wedding.setup.invitationDesign || (wedding.eventType === "Wedding" && !wedding.setup.card ? "photo-envelope" as const : "uploaded" as const)}
         : {
             ...prev,
             groomName: wedding.setup.groomName,
@@ -205,11 +207,11 @@ export default function EventSetupForm({
       id: "invitation" as SetupStepId,
       number: isWedding ? 3 : 2,
       mobileLabel: "Card",
-      shortTitle: "Invitation Card",
-      title: "Invitation cards",
+      shortTitle: "Invitation",
+      title: "Your invitation",
       summary: invitationDone
         ? "Overall invitation and ceremony choices ready"
-        : "Upload the overall invitation, then choose a card for each ceremony",
+        : "Create from photos or upload your existing invitation",
       done: invitationDone,
       optional: false,
       icon: Mail,
@@ -257,7 +259,8 @@ export default function EventSetupForm({
         throw new Error("You can add up to 8 couple photos.");
       }
       const assets: EventMedia[] = [];
-      for (const file of selectedFiles) {
+      for (const originalFile of selectedFiles) {
+        const file = target === "photos" || setup.invitationDesign === "photo-envelope" ? await prepareInvitationPhoto(originalFile) : originalFile;
         if (
           target === "photos" &&
           file.type &&
@@ -307,8 +310,7 @@ export default function EventSetupForm({
               ),
             }
       );
-      const okMsg =
-        "Invitation card uploaded! Click Save below to apply it to your invitation.";
+      const okMsg = target === "photos" ? "Photos uploaded. Preview your invitation, then save to update your guest links." : "Invitation card uploaded! Click Save below to apply it to your invitation.";
       setNotice(okMsg);
       setCardNotices((prev) => ({
         ...prev,
@@ -436,7 +438,7 @@ export default function EventSetupForm({
         >
           <input
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,application/pdf,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.pdf"
+            accept={setup.invitationDesign === "photo-envelope" ? "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" : "image/jpeg,image/png,image/webp,image/gif,application/pdf,.jpg,.jpeg,.png,.webp,.gif,.pdf"}
             disabled={uploading || busy}
             onChange={(e) => {
               const selected = Array.from(e.target.files || []);
@@ -464,7 +466,7 @@ export default function EventSetupForm({
                   : "Choose invitation card file"}
               </p>
               <p className="text-xs text-stone-500">
-                JPG, PNG, WebP, GIF, MP4, WebM or PDF · up to 20 MB
+                {setup.invitationDesign === "photo-envelope" ? "JPG, PNG or WebP ceremony photo" : "JPG, PNG, WebP, GIF or PDF · up to 20 MB"}
               </p>
             </div>
           </div>
@@ -525,15 +527,21 @@ export default function EventSetupForm({
 
   const invitationControls = (
     <div className="space-y-4">
+      {isWedding && <fieldset disabled={busy || uploading} className="grid gap-3 sm:grid-cols-2"><legend className="mb-3 text-sm font-semibold">How would you like to create your invitation?</legend>
+        <label className={`flex cursor-pointer gap-3 rounded-2xl border p-4 ${setup.invitationDesign === "photo-envelope" ? "border-emerald-600 bg-emerald-50" : "border-stone-200"}`}><input type="radio" name={`invitation-design-${wedding.id}`} checked={setup.invitationDesign === "photo-envelope"} onChange={() => setSetup(prev => ({...prev,invitationDesign:"photo-envelope"}))}/><span><strong className="block text-sm">Create from photos</strong><small className="block pt-1 text-stone-500">Royal envelope · event details filled in for you</small></span></label>
+        <label className={`flex cursor-pointer gap-3 rounded-2xl border p-4 ${setup.invitationDesign !== "photo-envelope" ? "border-emerald-600 bg-emerald-50" : "border-stone-200"}`}><input type="radio" name={`invitation-design-${wedding.id}`} checked={setup.invitationDesign !== "photo-envelope"} onChange={() => setSetup(prev => ({...prev,invitationDesign:"uploaded"}))}/><span><strong className="block text-sm">Use an existing card</strong><small className="block pt-1 text-stone-500">Keep an invitation image or PDF you already have</small></span></label>
+      </fieldset>}
+      {setup.invitationDesign === "photo-envelope" ? <PhotoInvitationEditor wedding={wedding} setup={setup} onChange={next => setSetup({...next,invitationDesign:next.invitationDesign || "photo-envelope"})} onFiles={files => { void upload(files,"photos"); }} busy={busy || uploading}/> : <>
       <p className="text-sm text-stone-600">
         Upload the overall event invitation first. Each ceremony can use this card or its own invitation.
         WhatsApp uses your approved wedding message with the selected invitation link.
       </p>
       <p className="text-xs text-stone-500">
-        Photo, animated GIF, MP4 / WebM video or PDF · maximum 20 MB per file.
+        Photo, animated GIF or PDF · maximum 20 MB per file.
         Replacing a card updates its saved invitation link.
       </p>
       {cardUpload(`${wedding.eventTitle} — Overall event invitation`, "overall", setup.card, true)}
+      </>}
       {setup.subEvents.map((sub, index) => {
         const useOverall = usesOverallInvitation(setup, sub);
         return <section key={sub.id} className="rounded-2xl border border-stone-200 p-4 space-y-3">
@@ -544,7 +552,7 @@ export default function EventSetupForm({
             Use Overall Event Invitation
           </label>
           {useOverall
-            ? <p className="text-xs text-stone-500">{setup.card ? `Uses ${setup.card.name}.` : "Upload the overall invitation above to use it here."}</p>
+            ? <p className="text-xs text-stone-500">{overallInvitationCard(setup) ? `Uses ${overallInvitationCard(setup)?.name}.` : "Add the overall invitation above to use it here."}</p>
             : cardUpload(`${sub.name || `Ceremony ${index + 1}`} invitation`, sub.id, sub.card, true)}
         </section>;
       })}

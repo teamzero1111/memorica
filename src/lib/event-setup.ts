@@ -17,6 +17,8 @@ export const AVAILABLE_EVENT_TYPES = ["Wedding"] as const;
 export interface EventMedia { id: string; name: string; mime: string }
 export interface SubEvent { id: string; name: string; from: string; to: string; remarks: string; card: EventMedia | null; useOverallInvitation?: boolean }
 export interface EventSetup {
+  invitationDesign?: "uploaded" | "photo-envelope";
+  photoFit?: "contain" | "cover";
   groomName: string;
   brideName: string;
   invitationMode: "universal" | "specific";
@@ -40,6 +42,14 @@ export function normalizeEventSetup(value: unknown): EventSetup {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid event details.");
   const input = value as Record<string, unknown>;
   const result = { ...EMPTY_SETUP };
+  if (input.invitationDesign !== undefined) {
+    if (!["uploaded", "photo-envelope"].includes(String(input.invitationDesign))) throw new Error("Choose a supported invitation design.");
+    result.invitationDesign = input.invitationDesign as EventSetup["invitationDesign"];
+  }
+  if (input.photoFit !== undefined) {
+    if (!["contain", "cover"].includes(String(input.photoFit))) throw new Error("Choose a supported photo framing.");
+    result.photoFit = input.photoFit as EventSetup["photoFit"];
+  }
   for (const key of ["groomName", "brideName", "partnerOneMother", "partnerOneFather", "partnerTwoMother", "partnerTwoFather", "coupleHashtag", "otherHashtags"] as const) {
     if (input[key] !== undefined && typeof input[key] !== "string") throw new Error("Invalid event details.");
     result[key] = String(input[key] || "").trim().slice(0, 500);
@@ -86,7 +96,8 @@ export function missingEventDetails(event: { eventType: string; coupleNames: str
     if (!sub.name.trim() || !sub.from || !sub.to) missing.push(`Sub-event ${index + 1}: name and date/time range`);
     else if (sub.to < sub.from || sub.from.slice(0,10) < event.date.slice(0,10) || sub.to.slice(0,10) > (event.endDate || event.date).slice(0,10)) missing.push(`Sub-event ${index + 1}: dates within the event range`);
   }
-  if (!event.setup.card) missing.push("Overall invitation card");
+  if (!overallInvitationCard(event.setup)) missing.push(event.setup.invitationDesign === "photo-envelope" ? "Invitation cover photo" : "Overall invitation card");
+  if (event.setup.invitationDesign === "photo-envelope" && event.setup.photos.some(photo => !photo.mime.startsWith("image/"))) missing.push("Invitation photos must be images");
   for (const [index, sub] of event.setup.subEvents.map((sub, index) => [index, sub] as const)) {
     if (!usesOverallInvitation(event.setup, sub) && !sub.card) missing.push(`Invitation card: ${sub.name || `Sub-event ${index + 1}`}`);
   }
@@ -98,11 +109,16 @@ export function usesOverallInvitation(setup: EventSetup, sub: SubEvent): boolean
   return sub.useOverallInvitation ?? setup.invitationMode === "universal";
 }
 
+export function overallInvitationCard(setup: EventSetup): EventMedia | null {
+  return setup.invitationDesign === "photo-envelope" ? setup.photos[0] || null : setup.card;
+}
+
 export function invitationOptions(event: { eventTitle: string; setup: EventSetup }): {key:string;title:string;card:EventMedia}[] {
   const options: {key:string;title:string;card:EventMedia}[] = [];
-  if (event.setup.card) options.push({key:"overall",title:event.eventTitle,card:event.setup.card});
+  const overall = overallInvitationCard(event.setup);
+  if (overall) options.push({key:"overall",title:event.eventTitle,card:overall});
   for (const sub of event.setup.subEvents) {
-    const card = usesOverallInvitation(event.setup, sub) ? event.setup.card : sub.card;
+    const card = usesOverallInvitation(event.setup, sub) ? overall : sub.card;
     if (card && sub.name) options.push({key:sub.id,title:sub.name,card});
   }
   return options;

@@ -8,7 +8,7 @@
 
 ### Current release scope (December 6, 2026)
 - Offer **Wedding only** in event creation while retaining the event-type field and existing occasion data for future expansion. Use the default emerald mood without a mood picker.
-- Setup: mandatory groom/bride names, optional custom ceremony breakup, then a mandatory overall invitation card. Each ceremony can explicitly reuse the overall card or select its own. No required or editable invitation message; WhatsApp uses the approved template.
+- Setup: mandatory groom/bride names, optional custom ceremony breakup, then a mandatory overall invitation: either a photo-based envelope (cover photo required) or an uploaded card. Each ceremony can explicitly reuse the overall card or select its own. No required or editable invitation message; WhatsApp uses the approved template.
 - Manual guests require name and mobile; email is optional. Hide family-side and expected-size fields.
 - Use **Guests & Invitations** as the combined guest/sending area; keep the cards tab for uploads only. Co-admin guest filters default to All organizers and show who added each guest. New co-admin email invitations require explicit acceptance by the matching verified Google account; never auto-claim them on sign-in.
 - Guest lists open on **Remaining**. Invited guests without replies appear in **RSVP pending**, responses in **Yes/No**; retain existing Maybe responses. Do not enable RSVP reminder sends until a separate template is approved.

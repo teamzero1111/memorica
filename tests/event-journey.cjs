@@ -18,6 +18,14 @@ function setup(extra = {}) { return normalizeEventSetup({ groomName: 'Mohit', br
 assert.deepEqual(AVAILABLE_EVENT_TYPES, ['Wedding']);
 assert(EVENT_TYPES.includes('Birthday'), 'Preserve existing event types for stored records');
 assert.deepEqual(missingEventDetails({ ...base, setup: setup() }), [], 'Neither a message nor ceremonies nor photos are required');
+const coverPhoto={id:'photocover123',name:'cover.jpg',mime:'image/jpeg'};
+const photoSetup=setup({invitationDesign:'photo-envelope',card:null,photos:[coverPhoto],subEvents:[{...ceremony,useOverallInvitation:true}]});
+assert.deepEqual(missingEventDetails({...base,setup:photoSetup}),[],'A photo invitation replaces the mandatory uploaded overall card');
+assert.deepEqual(invitationOptions({eventTitle:'Photo wedding',setup:photoSetup}).map(o=>[o.key,o.card.id]),[['overall','photocover123'],['mehndi','photocover123']]);
+assert.deepEqual(missingEventDetails({...base,setup:setup({invitationDesign:'photo-envelope',card,photos:[]})}),['Invitation cover photo'],'Photo mode requires its own cover and cannot silently use an old uploaded card');
+assert(missingEventDetails({...base,setup:setup({invitationDesign:'photo-envelope',card:null,photos:[card]})}).includes('Invitation photos must be images'));
+assert.throws(()=>setup({invitationDesign:'unknown'}),/supported invitation design/);
+assert.throws(()=>setup({photoFit:'javascript'}),/photo framing/);
 assert.deepEqual(missingEventDetails({ ...base, setup: setup({ invitationMode: 'specific', card: null, subEvents: [{ ...ceremony, card: ownCard }] }) }), ['Overall invitation card']);
 const mixed = setup({ invitationMode: 'universal', subEvents: [
   { ...ceremony, useOverallInvitation: true, card: ownCard },
