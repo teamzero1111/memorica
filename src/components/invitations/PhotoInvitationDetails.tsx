@@ -2,13 +2,14 @@ import { CalendarDays, MapPin } from "lucide-react";
 import { formatSubEventTime, type EventSetup } from "@/lib/event-setup";
 import { formatWeddingDate } from "@/lib/types";
 import styles from "./WeddingEnvelope.module.css";
+import type { InvitationPreviewModel } from "@/lib/invitation-preview";
 
-export type PhotoInvitationModel = { eventTitle: string; date: string; endDate?: string | null; venue: string; setup: EventSetup; selectedInvitationKey?: string };
+export type PhotoInvitationModel = InvitationPreviewModel;
 export function PhotoInvitationDetails({ event }: { event: PhotoInvitationModel }) {
   const ceremonies = event.setup.subEvents.filter(sub => !event.selectedInvitationKey || event.selectedInvitationKey === "overall" || event.selectedInvitationKey === sub.id);
   const families = [[event.setup.partnerOneMother,event.setup.partnerOneFather],[event.setup.partnerTwoMother,event.setup.partnerTwoFather]].map(names => names.filter(Boolean).join(" & ")).filter(Boolean);
   return <>
-    <p className={styles.previewIntro}>Two hearts, one beautiful beginning.<br/>Your presence would make it complete.</p>
+    <p className={styles.previewIntro}>{!event.eventType || event.eventType === "Wedding" ? <>Two hearts, one beautiful beginning.<br/>Your presence would make it complete.</> : "We invite you to join our celebration."}</p>
     <section className={styles.detail}><CalendarDays size={22}/><div><small>The day we say forever</small><h2>{event.date ? formatWeddingDate(event.date) : "Date to be announced"}</h2>{event.endDate && event.endDate.slice(0,10) !== event.date.slice(0,10) && <p>Celebrations until {formatWeddingDate(event.endDate)}</p>}</div></section>
     <section className={styles.detail}><MapPin size={22}/><div><small>A place for our beginning</small><h2>{event.venue || "Venue to be announced"}</h2>{event.venue && <a className={styles.directions} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.venue)}`} target="_blank" rel="noreferrer">Get directions ↗</a>}</div></section>
     {families.length > 0 && <p className={styles.familyBlessings}>With the blessings of<br/>{families.join(" and ")}</p>}

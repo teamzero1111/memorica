@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { GuestDTO, WeddingDTO, encodeUserHintHeader } from "@/lib/types";
 import { invitationOptions } from "@/lib/event-setup";
-import { MediaPreview } from "./EventSetupForm";
+import InvitationSendPreview from "./invitations/InvitationSendPreview";
 type Delivery = {guestId:string;invitationKey:string;status:string;error:string|null};
 type Connection = {weddingTemplate?:boolean;testRecipients?:string[];ready:boolean;connectionReady?:boolean;connectionMissing?:string[];weddingMissing?:string[];missing:string[];deliveries:Delivery[]};
 export default function WhatsAppInvitations({wedding,guests,onSent,onWeddingUpdated,onOpenSetup,initialGuestId=""}:{wedding:WeddingDTO;guests:GuestDTO[];onSent:()=>Promise<void>;onWeddingUpdated?:(wedding:WeddingDTO)=>void;onOpenSetup?:()=>void;initialGuestId?:string}) {
@@ -153,7 +153,7 @@ Your presence, love and blessings would mean so much to us as we begin this new 
 [personal invitation link]
 
 ✨ Come make memories with us!`}</div> : <div className="rounded-xl bg-emerald-50 p-4 text-sm">Hi {guest.name}, you’re invited to {choice.title}. View your invitation and RSVP: <span className="underline">[personal invitation link]</span></div>}
-      <MediaPreview asset={choice.card}/><p className="text-xs text-stone-500">The card is available through the invitation link. Meta’s approved template controls the final message wording.</p>
+      <InvitationSendPreview wedding={wedding} invitationKey={choice.key} disabled={busy}/><p className="text-xs text-stone-500">Meta’s approved template controls the final message wording.</p>
       <div className="flex gap-3"><button type="button" disabled={busy} onClick={()=>setReview(false)} className="border rounded-xl px-4 py-2">Cancel</button><button type="button" disabled={busy||blocked||!consent||!connection?.ready||!guest.phone} onClick={send} className="rounded-xl px-4 py-2 bg-emerald-700 text-white disabled:opacity-40">{busy?"Sending…":"Send WhatsApp invitation"}</button></div>
       {notice&&<p role={error?"alert":"status"} className="text-sm">{notice}</p>}
     </div></div>}

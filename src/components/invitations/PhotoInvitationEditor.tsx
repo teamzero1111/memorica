@@ -1,31 +1,12 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Eye, ImagePlus, Monitor, Smartphone, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ImagePlus, Trash2 } from "lucide-react";
 import type { EventSetup } from "@/lib/event-setup";
 import type { WeddingDTO } from "@/lib/types";
+import InvitationPreview from "./InvitationPreview";
 
 export default function PhotoInvitationEditor({ wedding, setup, onChange, onFiles, busy }: {
   wedding: WeddingDTO; setup: EventSetup; onChange: (setup: EventSetup) => void; onFiles: (files: File[]) => void; busy: boolean;
 }) {
-  const [preview, setPreview] = useState(false);
-  const [desktop, setDesktop] = useState(false);
-  const [replay, setReplay] = useState(0);
-  const frame = useRef<HTMLIFrameElement>(null);
-  const modal = useRef<HTMLDialogElement>(null);
-  const previewButton = useRef<HTMLButtonElement>(null);
-  const model = { eventTitle:wedding.eventTitle, date:wedding.date, endDate:wedding.endDate, venue:wedding.venue, setup, selectedInvitationKey:"overall" };
-  const latest = useRef(model); latest.current = model;
-  useEffect(() => {
-    function receive(event: MessageEvent) {
-      if (event.origin === window.location.origin && event.source === frame.current?.contentWindow && event.data?.type === "memorica-preview-ready") {
-        frame.current?.contentWindow?.postMessage({type:"memorica-photo-preview",model:latest.current},window.location.origin);
-      }
-    }
-    window.addEventListener("message",receive);
-    return () => window.removeEventListener("message",receive);
-  }, []);
-  useEffect(() => { if (preview) modal.current?.showModal(); }, [preview]);
-  function closePreview() { modal.current?.close(); setPreview(false); previewButton.current?.focus(); }
   function move(index: number, to: number) {
     if (to < 0 || to >= setup.photos.length) return;
     const photos = [...setup.photos]; const [photo] = photos.splice(index,1); photos.splice(to,0,photo);
@@ -47,11 +28,7 @@ export default function PhotoInvitationEditor({ wedding, setup, onChange, onFile
       </div>)}</div>
       <label className="block text-sm font-medium">Photo framing<select value={setup.photoFit || "contain"} disabled={busy} onChange={event => onChange({...setup,photoFit:event.target.value as "contain"|"cover"})} className="mt-2 w-full rounded-xl border bg-white p-3"><option value="contain">Show the full photo</option><option value="cover">Fill the frame (edges may be cropped)</option></select></label>
     </>}
-    <button ref={previewButton} type="button" disabled={busy} onClick={() => setPreview(true)} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"><Eye size={18}/>Preview guest invitation</button>
+    <InvitationPreview draft label="Preview guest invitation" disabled={busy} event={{eventTitle:wedding.eventTitle,eventType:wedding.eventType,date:wedding.date,endDate:wedding.endDate,venue:wedding.venue,description:wedding.description,setup,selectedInvitationKey:"overall"}}/>
     <p className="text-xs leading-relaxed text-stone-500">Preview uses the current form details. Save your invitation changes to update the links guests receive. Previewing does not send messages or record guest opens.</p>
-    {preview && <dialog ref={modal} onCancel={closePreview} onClick={event => {if(event.target===event.currentTarget)closePreview();}} aria-label="Guest invitation preview" className="fixed inset-0 m-auto max-h-[98dvh] w-[min(1100px,100vw)] max-w-none overflow-hidden rounded-2xl border-0 bg-stone-100 p-0 backdrop:bg-stone-950/60">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-white p-3"><span className="text-sm font-semibold">Guest preview · unsaved changes</span><div className="flex items-center gap-2"><button type="button" aria-pressed={!desktop} onClick={() => setDesktop(false)} className="min-h-11 rounded-lg border p-2" aria-label="Mobile preview"><Smartphone size={18}/></button><button type="button" aria-pressed={desktop} onClick={() => setDesktop(true)} className="min-h-11 rounded-lg border p-2" aria-label="Desktop preview"><Monitor size={18}/></button><button type="button" onClick={() => setReplay(value => value+1)} className="min-h-11 rounded-lg border px-3 text-sm">Replay</button><button type="button" onClick={closePreview} aria-label="Close preview" className="min-h-11 rounded-lg border p-2"><X size={20}/></button></div></div>
-      <div className="flex justify-center overflow-auto p-2"><iframe key={replay} ref={frame} src="/preview/photo-invitation" title="Invitation as an unsigned guest" className="h-[min(780px,79dvh)] max-w-full rounded-xl border bg-white" style={{width:desktop?1000:390}}/></div>
-    </dialog>}
   </section>;
 }

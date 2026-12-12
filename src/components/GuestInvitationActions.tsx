@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { GuestDTO, WeddingDTO } from "@/lib/types";
 import { invitationOptions } from "@/lib/event-setup";
-import { MediaPreview } from "./EventSetupForm";
+import InvitationSendPreview from "./invitations/InvitationSendPreview";
 
 export default function GuestInvitationActions({ wedding, guests, onCompleted }: {
   wedding: WeddingDTO;
@@ -89,7 +89,7 @@ export default function GuestInvitationActions({ wedding, guests, onCompleted }:
         <label className="block text-sm font-medium">Event or sub-event invitation<select disabled={busy} value={invitationKey} onChange={e => {setInvitationKey(e.target.value); setConsent(false);}} className="mt-2 w-full rounded-xl border border-stone-300 bg-white p-3">
           <option value="">Choose an invitation</option>{choices.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
         </select></label>
-        {choice && <><MediaPreview asset={choice.card}/>{action === "send" && <p className="text-sm text-stone-600">The approved wedding message includes {wedding.setup.groomName} &amp; {wedding.setup.brideName} and each guest’s personal link to this invitation card.</p>}</>}
+        {choice && <><InvitationSendPreview wedding={wedding} invitationKey={choice.key} disabled={busy}/>{action === "send" && <p className="text-sm text-stone-600">The approved wedding message includes {wedding.setup.groomName} &amp; {wedding.setup.brideName} and each guest’s personal invitation link.</p>}</>}
         {action === "send" && <>
           {missingPhone && <p role="alert" className="text-sm text-red-700">Every selected guest needs a mobile number before sending.</p>}
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={consent} disabled={busy} onChange={e => setConsent(e.target.checked)}/><span>These guests agreed to receive event invitations from Memorica on WhatsApp.</span></label>

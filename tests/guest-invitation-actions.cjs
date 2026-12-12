@@ -15,13 +15,14 @@ function harness({ responses = [], refreshFails = false, count = 1 } = {}) {
     return [states[index], value => { states[index] = typeof value === "function" ? value(states[index]) : value; }];
   } };
   const mod = { exports: {} };
+  const PreviewStub = () => null;
   const code = ts.transpileModule(fs.readFileSync("src/components/GuestInvitationActions.tsx", "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   new Function("require", "module", "exports", "fetch", "navigator", "window", code)(name => {
     if (name === "react") return mockReact;
-    if (name === "@/lib/event-setup") return { invitationOptions: () => [{ key: "overall", title: "Test wedding", card: null }] };
-    if (name === "./EventSetupForm") return { MediaPreview: () => null };
+    if (name === "@/lib/event-setup") return { invitationOptions: () => [{ key: "overall", title: "Test wedding", card: null }, { key:"haldi",title:"Haldi",card:null }] };
+    if (name === "./invitations/InvitationSendPreview") return { default: PreviewStub };
     return require(name);
   }, mod, mod.exports, async (url, options) => {
     requests.push({ url, ...options });
@@ -54,10 +55,18 @@ function harness({ responses = [], refreshFails = false, count = 1 } = {}) {
     button(action === "send" ? "Send invitation" : "Copy personal links").props.onClick();
     for (let i = 0; i < 30; i++) await Promise.resolve();
   }
-  return { open, button, requests, completed, copied, text: () => text(render()), alerts: () => nodes(render(), n => n.props?.role === "alert"), dialogs: () => nodes(render(), n => n.props?.role === "dialog") };
+  return { open, button, requests, completed, copied, text: () => text(render()), alerts: () => nodes(render(), n => n.props?.role === "alert"), dialogs: () => nodes(render(), n => n.props?.role === "dialog"),
+    review(key) { button("Send WhatsApp invitation").props.onClick(); nodes(render(), n => n.type === "select")[0].props.onChange({target:{value:key}}); },
+    preview: () => nodes(render(), n => n.type === PreviewStub)[0]?.props,
+  };
 }
 
 (async () => {
+  const review = harness();
+  review.review("haldi");
+  assert.equal(review.preview().invitationKey,"haldi","Preview must use the selected ceremony");
+  assert.equal(review.requests.length,0,"Opening the review must not send or record guest activity");
+  assert.equal(review.button("Send invitation").props.disabled,true,"Consent is still required after choosing a preview");
   const failure = harness({ responses: [{ status: 400, body: { error: "Complete the event and invitation details first." } }] });
   await failure.open();
   assert.equal(failure.completed.length, 0, "A rejected send must not trigger a refresh that hides its error");
