@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { getWeddingAccess } from "./db";
+import { backfillUserWhatsAppPhone, getWeddingAccess } from "./db";
 import { whatsappConfig } from "./whatsapp";
 import {
   normalizeGuestGroup,
@@ -26,6 +26,21 @@ export class WhatsAppNumberRequiredError extends Error {
     super("WHATSAPP_NUMBER_REQUIRED");
     this.name = "WhatsAppNumberRequiredError";
   }
+}
+
+/**
+ * A guest counts as having a WhatsApp number on file when they saved one
+ * themselves or when a host already added their number to a linked guest
+ * record. The latter case backfills User.whatsappPhone (via
+ * backfillUserWhatsAppPhone) so the account-level gate stops prompting.
+ */
+async function viewerHasWhatsAppNumberOnFile(userId: string): Promise<boolean> {
+  const viewer = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { whatsappPhone: true },
+  });
+  if (viewer?.whatsappPhone) return true;
+  return Boolean(await backfillUserWhatsAppPhone(userId));
 }
 
 export interface HubPostOptions {
@@ -150,12 +165,8 @@ export async function getSocialHubData(
     );
   }
 
-  if (!access.canManage) {
-    const viewer = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { whatsappPhone: true },
-    });
-    if (!viewer?.whatsappPhone) throw new WhatsAppNumberRequiredError();
+  if (!access.canManage && !(await viewerHasWhatsAppNumberOnFile(userId))) {
+    throw new WhatsAppNumberRequiredError();
   }
 
   const weddingId = access.wedding.id;
@@ -285,12 +296,12 @@ export async function createSocialPost(params: {
   if (params.space === "social" && !access.canAccessSocial) {
     throw new Error("Forbidden: Verified guest access required.");
   }
-  if (params.space === "social" && !access.canManage) {
-    const viewer = await prisma.user.findUnique({
-      where: { id: params.authorUserId },
-      select: { whatsappPhone: true },
-    });
-    if (!viewer?.whatsappPhone) throw new WhatsAppNumberRequiredError();
+  if (
+    params.space === "social" &&
+    !access.canManage &&
+    !(await viewerHasWhatsAppNumberOnFile(params.authorUserId))
+  ) {
+    throw new WhatsAppNumberRequiredError();
   }
 
   let subEventId: string | null = null;

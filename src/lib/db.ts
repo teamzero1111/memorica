@@ -388,6 +388,8 @@ export async function linkUserToMatchingGuestRecords(
     }
   }
 
+  await backfillUserWhatsAppPhone(user.id).catch(() => undefined);
+
   return { newlyLinkedWeddings, claimStatus };
 }
 
@@ -1586,6 +1588,35 @@ function resolveSubEventId(weddingRow: Wedding, subEventId?: string | null): str
     throw new Error("Selected celebration was not found for this event.");
   }
   return subEventId;
+}
+
+/**
+ * If the account has no WhatsApp number yet but a linked guest record (e.g.
+ * added by the host) carries one, persist it on the user so the number gate
+ * and broadcasts can use it. Does not set whatsappConsentAt: the guest did
+ * not type the number themselves.
+ */
+export async function backfillUserWhatsAppPhone(userId: string): Promise<string | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { whatsappPhone: true },
+  });
+  if (!user) return null;
+  if (user.whatsappPhone) return user.whatsappPhone;
+
+  const linkedGuest = await prisma.guest.findFirst({
+    where: { linkedUserId: userId, phone: { not: null } },
+    orderBy: { updatedAt: "desc" },
+    select: { phone: true },
+  });
+  const phone = linkedGuest?.phone ? normalizePhone(linkedGuest.phone) : null;
+  if (!phone) return null;
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: { whatsappPhone: phone },
+  });
+  return phone;
 }
 
 /**

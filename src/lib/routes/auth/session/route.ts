@@ -143,8 +143,10 @@ async function buildUserDashboardSummary(userId: string) {
     };
   });
 
+  const freshUser = await prisma.user.findUnique({ where: { id: userId } });
+
   return {
-    user: mapUserToDTO(user),
+    user: mapUserToDTO(freshUser ?? user),
     hostedWeddings,
     invitedWeddings,
     googleOAuthConfigured: googleConfigured(),
