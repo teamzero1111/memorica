@@ -22,10 +22,12 @@ export interface InvitedWeddingSummary extends WeddingDTO {
   canAccessSocial?: boolean;
   myRsvpStatus: RsvpStatus;
   myInviteToken?: string;
+  myInvitationKey?: string;
   updatesCount: number;
 }
 
 interface SessionSnapshot {
+  signInSession?: string;
   user: UserDTO | null;
   hostedWeddings: HostedWeddingSummary[];
   invitedWeddings: InvitedWeddingSummary[];

@@ -21,3 +21,9 @@ The shared invitation body is used by the live guest page and the host’s mobil
 ## Yes-only updates
 
 `guest-access.ts` centralizes attendance access and selection of the account’s canonical guest record, preventing an old duplicate Yes from bypassing a newer No/Maybe. Dashboard and direct private APIs follow the same decision. Existing post and RSVP records are retained. WhatsApp broadcasts/counts use canonical Yes recipients (or existing organizer roles), verified linked accounts, valid numbers, explicit messaging consent and recipient opt-outs. Eligibility is rechecked before dispatch; a queued attempt is cancelled if the guest becomes ineligible. Messages already handed to Meta cannot be recalled. No new template is enabled by this change.
+
+## Post-sign-in RSVP popup
+
+`PendingRsvpPrompt` sits inside the global account provider so all sign-in entry points share the same behavior. It waits for account/name/WhatsApp-number completion, then shows ready unanswered invitations associated with that account or its verified Google email. It supports an event selector and advances as responses are saved. Each event starts without a default RSVP unless restoring the guest’s explicit choice through Google sign-in. No, Maybe and Yes are completed responses; they are never included in the automatic queue. Completed responses can still be changed from the invitation/event page.
+
+Dismissal is remembered per browser tab and sign-in session, using the session’s creation timestamp rather than credentials. Refreshing account data or navigating does not reopen a dismissed prompt. The dialog pauses for sign-in/contact-edit modals, closes when the pending queue is complete and stays out of host design previews. It never claims invitations from a self-declared phone number, sends messages or changes organizer permissions. Invitations whose setup is incomplete wait until they can accept an RSVP. Existing Yes-only guest feed/update permissions remain in force.

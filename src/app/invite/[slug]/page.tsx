@@ -41,7 +41,7 @@ function PublicInvitationPage() {
   if (!data) return <p role="status" className="p-8 text-center text-sm text-stone-600">Opening your invitation…</p>;
   return <WeddingEnvelope enabled={data.wedding.eventType === "Wedding"} brideName={data.wedding.setup.brideName} groomName={data.wedding.setup.groomName} storageKey={`memorica:opened:${slug}:${invitation}`} onReveal={() => setRevealed(true)}>
     <InvitationContents event={data.wedding} guestName={data.personalizedGuest?.name} topContent={<GuestSignInBanner inviteToken={token || data.personalizedGuest?.inviteToken} canViewUpdates={data.viewerAccess.canViewUpdates} canManage={data.viewerAccess.canManage} slug={slug}/>}>
-      <GuestRsvp key={`${slug}:${invitation}:${token || "public"}`} slug={slug} invitationKey={data.wedding.selectedInvitationKey} inviteToken={token} guest={data.personalizedGuest} revealed={revealed} canViewUpdates={data.viewerAccess.canViewUpdates} canManage={data.viewerAccess.canManage} confirmAfterSignIn={query.get("rsvp") === "confirm"} onSaved={load}/>
+      <GuestRsvp key={`${slug}:${invitation}:${token || "public"}`} slug={slug} invitationKey={data.wedding.selectedInvitationKey} inviteToken={token} guest={data.personalizedGuest} revealed={revealed} canViewUpdates={data.viewerAccess.canViewUpdates} canManage={data.viewerAccess.canManage} confirmAfterSignIn={query.get("rsvp") === "confirm" && (!data.personalizedGuest || data.personalizedGuest.rsvpStatus === "pending")} onSaved={load}/>
     </InvitationContents>
   </WeddingEnvelope>;
 }

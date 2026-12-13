@@ -49,7 +49,7 @@ export async function createDatabaseSession(userId: string): Promise<{
   return { rawToken, expiresAt };
 }
 
-export async function getAuthenticatedUserFromCookies(): Promise<UserDTO | null> {
+export async function getAuthenticatedUserFromCookies(): Promise<(UserDTO & { sessionStartedAt: string }) | null> {
   const rawToken = cookies().get(SESSION_COOKIE_NAME)?.value;
   if (!rawToken) return null;
 
@@ -62,7 +62,7 @@ export async function getAuthenticatedUserFromCookies(): Promise<UserDTO | null>
     await prisma.session.deleteMany({ where: { id: session.id } });
     return null;
   }
-  return mapUserToDTO(session.user);
+  return { ...mapUserToDTO(session.user), sessionStartedAt: session.createdAt.toISOString() };
 }
 
 export async function revokeCurrentSession(): Promise<void> {

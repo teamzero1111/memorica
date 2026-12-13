@@ -13,6 +13,7 @@ import { loadAuthStatus, HostedWeddingSummary, InvitedWeddingSummary } from "@/l
 export type { HostedWeddingSummary, InvitedWeddingSummary } from "@/lib/auth-status";
 import { GoogleSignIn } from "@/components/auth/GoogleSignIn";
 import WhatsAppNumberGate from "@/components/auth/WhatsAppNumberGate";
+import PendingRsvpPrompt from "@/components/invitations/PendingRsvpPrompt";
 import { CheckCircle2, Lock, X } from "lucide-react";
 
 export interface AuthModalOptions {
@@ -53,6 +54,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   >([]);
   const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState<boolean | null>(null);
   const [authError, setAuthError] = useState("");
+  const [signInSession, setSignInSession] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -70,6 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (status.session) {
         const data = status.session;
         setUser(data.user);
+        setSignInSession(data.signInSession || null);
         setHostedWeddings(data.hostedWeddings);
         setInvitedWeddings(data.invitedWeddings);
         try {
@@ -78,6 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } catch { /* Storage restrictions must not prevent sign-in. */ }
       } else {
         setUser(null);
+        setSignInSession(null);
         setHostedWeddings([]);
         setInvitedWeddings([]);
         setAuthError("We couldn’t load your account. Please try again.");
@@ -100,6 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       credentials: "same-origin",
     });
     setUser(null);
+    setSignInSession(null);
     setHostedWeddings([]);
     setInvitedWeddings([]);
   }, []);
@@ -132,6 +137,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {children}
 
       <WhatsAppNumberGate forceOpen={profileOpen} onClose={() => setProfileOpen(false)}/>
+      <PendingRsvpPrompt signInSession={signInSession} suspended={modalOpen || profileOpen}/>
 
       {modalOpen && (
         <dialog ref={authDialog} onCancel={closeAuthModal} aria-label="Sign in to Memorica" className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-3xl border-0 bg-white p-0 shadow-2xl backdrop:bg-stone-950/40">
@@ -161,7 +167,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 <div>
                   Use the same Google account every time. The first verified
                   account to sign in from this personal invitation link claims
-                  it and unlocks live updates.
+                  it. Confirm Yes in your RSVP to unlock wedding updates.
                 </div>
               </div>
             )}

@@ -141,6 +141,7 @@ async function buildUserDashboardSummary(userId: string) {
         | "no"
         | "maybe",
       myInviteToken: guestRecord?.inviteToken,
+      myInvitationKey: guestRecord?.invitationKey || "overall",
       updatesCount: canViewCelebration(false, guestRecord?.rsvpStatus) ? w.updates.length : 0,
     };
   });
@@ -167,7 +168,7 @@ async function loadSession() {
   }
 
   const summary = await buildUserDashboardSummary(user.id);
-  const res = NextResponse.json(summary);
+  const res = NextResponse.json({ ...summary, signInSession: user.sessionStartedAt });
 
   return res;
 }

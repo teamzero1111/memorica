@@ -17,10 +17,11 @@ export interface RsvpGuest {
   plannedArrival?: string | null; sharePlannedDates: boolean; claimedByOther?: boolean;
 }
 
-export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, canViewUpdates, canManage = false, onSaved, preview = false, confirmAfterSignIn = false }: {
+export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, canViewUpdates, canManage = false, onSaved, preview = false, confirmAfterSignIn = false, inPrompt = false }: {
   slug: string; invitationKey: string; inviteToken?: string; guest: RsvpGuest | null; revealed?: boolean;
   canViewUpdates: boolean; canManage?: boolean; onSaved: () => Promise<void>;
   preview?: boolean; confirmAfterSignIn?: boolean;
+  inPrompt?: boolean;
 }) {
   const auth = useAuth();
   const router = useRouter();
@@ -35,7 +36,7 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
   const [arrival, setArrival] = useState(draft?.arrival ?? guest?.plannedArrival?.slice(0, 10) ?? "");
   const [datesLater, setDatesLater] = useState(draft?.datesLater ?? false);
   const [shareDates, setShareDates] = useState(draft?.shareDates ?? guest?.sharePlannedDates ?? false);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState(inPrompt);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -46,15 +47,15 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
 
   useEffect(() => {
     setSaved(false);
-    if (user && (confirmAfterSignIn || draft?.response)) setConfirming(true);
+    if (user && (inPrompt || confirmAfterSignIn || draft?.response)) setConfirming(true);
     else { setConfirming(false); setResponse(null); }
-  }, [user?.id, confirmAfterSignIn, draft?.response]);
+  }, [user?.id, confirmAfterSignIn, draft?.response, inPrompt]);
   useEffect(() => {
     if (confirming && profileComplete && !authLoading) {
-      section.current?.scrollIntoView({ block: "start" });
+      if (!inPrompt) section.current?.scrollIntoView({ block: "start" });
       section.current?.focus({ preventScroll: true });
     }
-  }, [confirming, profileComplete, authLoading]);
+  }, [confirming, profileComplete, authLoading, inPrompt]);
 
   function signIn(nextResponse: Response | null = response) {
     if (preview) { setNotice("Preview only. Google sign-in opens first; guests then confirm their RSVP. Only Yes unlocks the feed. No response was saved."); return; }
@@ -94,14 +95,14 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
       try { sessionStorage.removeItem(draftKey); } catch { /* Storage is optional. */ }
       setSaved(true); setConfirming(false);
       await auth.refreshAuth(); await onSaved();
-      if (response === "yes" && !canManage) router.push("/?view=invited");
+      if (response === "yes" && !canManage && !inPrompt) router.push("/?view=invited");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not save your RSVP."); }
     finally { setBusy(false); }
   }
   const feedAllowed = canManage || (saved ? response === "yes" : canViewUpdates);
   const dateRequired = confirming && response === "yes" && !datesLater;
-  return <section ref={section} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-heading" className="mt-5 scroll-mt-5 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 sm:p-5">
-    <h2 id="rsvp-heading" className="font-serif text-2xl text-emerald-950">{saved ? "Your RSVP is saved" : confirming && user ? "Submit your RSVP" : "Will you celebrate with us?"}</h2>
+  return <section ref={section} id={inPrompt ? `rsvp-prompt-${slug}` : "rsvp"} tabIndex={-1} aria-labelledby={inPrompt ? `rsvp-prompt-heading-${slug}` : "rsvp-heading"} className="mt-5 scroll-mt-5 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 sm:p-5">
+    <h2 id={inPrompt ? `rsvp-prompt-heading-${slug}` : "rsvp-heading"} className="font-serif text-2xl text-emerald-950">{saved ? "Your RSVP is saved" : confirming && user ? "Submit your RSVP" : "Will you celebrate with us?"}</h2>
     {guest?.claimedByOther ? <div className="mt-3 space-y-3 text-sm text-stone-600"><p>This invitation is linked to a Google account. Use the same account to submit or edit its RSVP.</p><button type="button" onClick={() => user ? void auth.signOut() : signIn()} className="min-h-11 font-semibold text-emerald-800 underline">{user ? "Sign out & use the invited account" : "Sign in with the invited account"}</button></div>
     : saved ? <div className="mt-3 space-y-3">
       <p role="status" className="flex items-center gap-2 text-sm text-emerald-900"><CheckCircle2 size={18}/>Response: {response === "yes" ? "Yes, attending" : response === "no" ? "No, unable to attend" : "Maybe"}</p>
@@ -123,7 +124,7 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
       {!user && <p className="text-xs text-stone-500">Choose a response to sign in. You’ll confirm it after signing in.</p>}
       {user && !confirming && guest?.rsvpStatus && guest.rsvpStatus !== "pending" && <p className="text-xs text-stone-500">Previously saved: {guest.rsvpStatus.toUpperCase()}. Select an option to change your RSVP.</p>}
       {!feedAllowed && <p className="text-xs text-stone-500">Only a confirmed Yes unlocks the wedding feed and updates.</p>}
-      {feedAllowed && <Link href={canManage ? `/events/${slug}/social` : "/?view=invited"} className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-800 underline">{canManage ? "View wedding feed" : "My invited events"}</Link>}
+      {feedAllowed && !inPrompt && <Link href={canManage ? `/events/${slug}/social` : "/?view=invited"} className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-800 underline">{canManage ? "View wedding feed" : "My invited events"}</Link>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="text-sm text-emerald-800">{notice}</p>}
     </form>}
