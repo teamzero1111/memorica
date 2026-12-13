@@ -28,8 +28,10 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
   const authLoading = preview ? false : auth.loading;
   // v2 deliberately ignores drafts from the earlier two-date journey.
   const draftKey = `memorica:rsvp:v2:${slug}:${invitationKey}`;
-  const [draft] = useState(() => preview ? null : readRsvpDraft(draftKey));
-  const [response, setResponse] = useState<Response | null>(draft?.response || (guest?.rsvpStatus !== "pending" ? guest?.rsvpStatus || null : null));
+  // Ordinary visits always start with a deliberate choice. Restore a choice
+  // only when returning from the sign-in the guest just requested.
+  const [draft] = useState(() => !preview && user && confirmAfterSignIn ? readRsvpDraft(draftKey) : null);
+  const [response, setResponse] = useState<Response | null>(draft?.response || null);
   const [arrival, setArrival] = useState(draft?.arrival ?? guest?.plannedArrival?.slice(0, 10) ?? "");
   const [datesLater, setDatesLater] = useState(draft?.datesLater ?? false);
   const [shareDates, setShareDates] = useState(draft?.shareDates ?? guest?.sharePlannedDates ?? false);
@@ -45,6 +47,7 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
   useEffect(() => {
     setSaved(false);
     if (user && (confirmAfterSignIn || draft?.response)) setConfirming(true);
+    else { setConfirming(false); setResponse(null); }
   }, [user?.id, confirmAfterSignIn, draft?.response]);
   useEffect(() => {
     if (confirming && profileComplete && !authLoading) {
@@ -106,6 +109,7 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
       <div className="flex flex-wrap gap-3">{feedAllowed && <Link href={canManage ? `/events/${slug}/social` : "/?view=invited"} className="inline-flex min-h-11 items-center rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white">{canManage ? "View wedding feed" : "My invited events"}</Link>}<button type="button" onClick={() => {setSaved(false); setConfirming(true);}} className="min-h-11 px-2 text-sm font-semibold text-emerald-800 underline">Change RSVP</button></div>
     </div>
     : <form onSubmit={submit} className="mt-4 space-y-4">
+      <p className="text-sm text-stone-600">Choose Yes, No or Maybe to continue.</p>
       <div className="grid grid-cols-3 gap-2" role="group" aria-label="Your RSVP response">{(["yes", "no", "maybe"] as const).map(value => <button type="button" key={value} aria-pressed={response === value} onClick={() => choose(value)} className={`min-h-12 rounded-xl border px-3 text-base font-semibold ${response === value ? "border-emerald-800 bg-emerald-800 text-white" : "border-stone-300 bg-white text-stone-700"}`}>{value === "yes" ? "Yes" : value === "no" ? "No" : "Maybe"}</button>)}</div>
       {user && confirming && response === "yes" && <div className="space-y-3">
         {!datesLater && <label className="block text-sm font-medium">Arrival date<DateInput type="date" required={dateRequired} value={arrival} onInput={e => setArrival(e.currentTarget.value)} onChange={e => setArrival(e.target.value)} className="mt-1 min-h-12 w-full rounded-xl border border-stone-300 bg-white p-3 text-base"/></label>}
@@ -117,7 +121,7 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
         <button disabled={!response || busy || authLoading || (dateRequired && !arrival)} className="min-h-12 w-full rounded-xl bg-emerald-800 px-4 font-semibold text-white disabled:opacity-40">{busy ? "Saving…" : "Confirm RSVP"}</button>
       </>}
       {!user && <p className="text-xs text-stone-500">Choose a response to sign in. You’ll confirm it after signing in.</p>}
-      {user && !confirming && guest?.rsvpStatus && guest.rsvpStatus !== "pending" && <p className="text-xs text-stone-500">Your saved response: {guest.rsvpStatus.toUpperCase()}. Choose a response to change it.</p>}
+      {user && !confirming && guest?.rsvpStatus && guest.rsvpStatus !== "pending" && <p className="text-xs text-stone-500">Previously saved: {guest.rsvpStatus.toUpperCase()}. Select an option to change your RSVP.</p>}
       {!feedAllowed && <p className="text-xs text-stone-500">Only a confirmed Yes unlocks the wedding feed and updates.</p>}
       {feedAllowed && <Link href={canManage ? `/events/${slug}/social` : "/?view=invited"} className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-800 underline">{canManage ? "View wedding feed" : "My invited events"}</Link>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
