@@ -5,7 +5,7 @@ import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import { prisma } from "@/lib/prisma";
 import { deliveryReportingConfig } from "@/lib/whatsapp-delivery";
 
-export const CONTACT_TEST_EVENT_ID = "cmxkmnxqo0002vac30rceqnum";
+export const CONTACT_TEST_EVENT_ID = "cmxkt5gdy00026p64pwu0zu0l";
 const pilotPhoneNumberId = "1496746570177900";
 const pilotNumber = "918123643132";
 const durationMs = 20 * 60 * 1000;
