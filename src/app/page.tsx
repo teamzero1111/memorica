@@ -693,7 +693,7 @@ export default function HomePage() {
             invitedWeddings.map((w) => (
               <article
                 key={w.id}
-                className={`celebration-card mood-${w.moodTheme || "emerald"}`}
+                className={`celebration-card relative focus-within:ring-2 focus-within:ring-emerald-700 mood-${w.moodTheme || "emerald"}`}
               >
                 <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-rose-700">
                   <span>
@@ -709,7 +709,9 @@ export default function HomePage() {
                   </span>
                 </div>
                 <h3 className="font-serif text-2xl mt-2">
-                  {w.coupleNames || w.eventTitle}
+                  <Link href={w.canAccessSocial ? `/events/${w.slug}/social` : w.myInviteToken ? `/invite/${w.slug}?guest=${w.myInviteToken}` : `/invite/${w.slug}`} aria-label={`Open ${w.eventTitle}`} className="after:absolute after:inset-0 after:rounded-3xl focus:outline-none">
+                    {w.coupleNames || w.eventTitle}
+                  </Link>
                 </h3>
                 {w.coupleNames && (
                   <p className="text-xs text-stone-500 mt-0.5">{w.eventTitle}</p>
@@ -719,7 +721,7 @@ export default function HomePage() {
                 </p>
                 <div className="mt-5 flex flex-wrap gap-2.5">
                   <Link
-                    className="card-secondary"
+                    className="card-secondary relative z-10"
                     href={
                       w.myInviteToken
                         ? `/invite/${w.slug}?guest=${w.myInviteToken}`
@@ -728,12 +730,6 @@ export default function HomePage() {
                   >
                     Invitation &amp; RSVP
                   </Link>
-                  {w.canAccessSocial && <Link
-                    className="card-secondary"
-                    href={`/events/${w.slug}/social`}
-                  >
-                    Wedding feed
-                  </Link>}
                   {!w.canAccessSocial && <p className="w-full text-xs text-stone-500">Confirm Yes in Invitation &amp; RSVP to unlock the wedding feed and updates.</p>}
 
                 </div>

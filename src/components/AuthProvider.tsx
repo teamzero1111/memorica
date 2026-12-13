@@ -7,6 +7,7 @@ import React, {
   useEffect,
   useState,
   useRef,
+  Suspense,
 } from "react";
 import { UserDTO } from "@/lib/types";
 import { loadAuthStatus, HostedWeddingSummary, InvitedWeddingSummary } from "@/lib/auth-status";
@@ -137,7 +138,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {children}
 
       <WhatsAppNumberGate forceOpen={profileOpen} onClose={() => setProfileOpen(false)}/>
-      <PendingRsvpPrompt signInSession={signInSession} suspended={modalOpen || profileOpen}/>
+      <Suspense fallback={null}><PendingRsvpPrompt signInSession={signInSession} suspended={modalOpen || profileOpen}/></Suspense>
 
       {modalOpen && (
         <dialog ref={authDialog} onCancel={closeAuthModal} aria-label="Sign in to Memorica" className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-3xl border-0 bg-white p-0 shadow-2xl backdrop:bg-stone-950/40">

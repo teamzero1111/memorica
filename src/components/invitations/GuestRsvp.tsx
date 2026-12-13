@@ -64,7 +64,7 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
       title: "Sign in to confirm your RSVP",
       subtitle: "Continue with Google. You’ll review your response before it is saved.",
       claimInviteToken: guestToken, dismissLabel: "Keep viewing",
-      returnTo: rsvpReturnPath(window.location.href),
+      returnTo: rsvpReturnPath(window.location.href, { slug, invitationKey }),
     });
   }
   function choose(value: Response) {
