@@ -69,6 +69,7 @@ export function mapUserToDTO(u: User): UserDTO {
     email: u.email,
     phone: u.phone,
     whatsappPhone: u.whatsappPhone,
+    whatsappUpdatesOptIn: Boolean(u.whatsappConsentAt),
     avatarUrl: u.avatarUrl,
     googleSub: u.googleSub,
     accountStatus: (u.accountStatus as AccountStatus) || "verified",
@@ -1177,6 +1178,7 @@ export async function submitGuestRsvp(params: {
   plannedDeparture?: string | null;
   sharePlannedDates?: boolean;
   authenticatedUserId?: string | null;
+  verifiedContactOnly?: boolean;
 }): Promise<{
   guest: GuestDTO;
   resolutionType: "updated_existing" | "created_new" | "flagged_conflict";
@@ -1272,7 +1274,7 @@ export async function submitGuestRsvp(params: {
   const emailMatch = cleanEmail
     ? claimableContactMatch((g) => emailsMatch(g.email, cleanEmail))
     : undefined;
-  const phoneMatch = cleanPhone
+  const phoneMatch = cleanPhone && !params.verifiedContactOnly
     ? claimableContactMatch((g) => phonesMatch(g.phone, cleanPhone))
     : undefined;
   if (
@@ -1283,7 +1285,7 @@ export async function submitGuestRsvp(params: {
       (g) =>
         isClaimedByOther(g) &&
         ((cleanEmail && emailsMatch(g.email, cleanEmail)) ||
-          (cleanPhone && phonesMatch(g.phone, cleanPhone)))
+          (!params.verifiedContactOnly && cleanPhone && phonesMatch(g.phone, cleanPhone)))
     )
   ) {
     throw new InviteClaimConflictError(
@@ -1293,6 +1295,9 @@ export async function submitGuestRsvp(params: {
 
   let resolutionType: "updated_existing" | "created_new" | "flagged_conflict" =
     "updated_existing";
+  // Verified email matches take the same atomic first-claim path as personal
+  // links; an unverified communication number is never an identity match.
+  if (!targetGuest && params.verifiedContactOnly && emailMatch) targetGuest = emailMatch;
   const now = new Date();
 
   let updatedGuest: Guest;
@@ -1384,7 +1389,7 @@ export async function submitGuestRsvp(params: {
         email: cleanEmail || targetGuest.email,
         phone: cleanPhone || targetGuest.phone,
         rsvpStatus: params.rsvpStatus,
-        rsvpNote: params.rsvpNote?.trim() || null,
+        rsvpNote: params.rsvpNote === undefined ? targetGuest.rsvpNote : params.rsvpNote?.trim() || null,
         rsvpUpdatedAt: now,
         invitationStatus: "responded",
         ...plannedFields,
@@ -1620,12 +1625,11 @@ export async function backfillUserWhatsAppPhone(userId: string): Promise<string 
 }
 
 /**
- * Saves the user's WhatsApp number (with opt-in timestamp) and propagates it
- * to every guest record linked to this user across all events. Unclaimed
- * records matching the user are claimed first; records claimed by other
- * accounts are never touched.
+ * Saves a communication number and optional explicit messaging consent.
+ * Only records already owned by this account (or matched by verified identity)
+ * receive the number; it must never be used as proof of invitation ownership.
  */
-export async function saveUserWhatsAppNumber(userId: string, rawPhone: string): Promise<UserDTO> {
+export async function saveUserWhatsAppNumber(userId: string, rawPhone: string, options: { name?: string; optIn?: boolean } = {}): Promise<UserDTO> {
   if (!validPhone(rawPhone)) {
     throw new Error("Enter a valid WhatsApp number with its country code.");
   }
@@ -1638,10 +1642,11 @@ export async function saveUserWhatsAppNumber(userId: string, rawPhone: string): 
 
   const updated = await prisma.user.update({
     where: { id: userId },
-    data: { whatsappPhone: phone, whatsappConsentAt: new Date() },
+    data: { whatsappPhone: phone, ...(options.name?.trim() ? { name: options.name.trim().slice(0, 120) } : {}), ...(options.optIn !== undefined ? { whatsappConsentAt: options.optIn ? new Date() : null } : {}) },
   });
 
-  await linkUserToMatchingGuestRecords({ ...updated, phone: updated.phone ?? phone });
+  // A self-declared communication number never proves ownership of a guest record.
+  await linkUserToMatchingGuestRecords(updated);
   await prisma.guest.updateMany({
     where: { linkedUserId: userId },
     data: { phone },
@@ -1651,7 +1656,7 @@ export async function saveUserWhatsAppNumber(userId: string, rawPhone: string): 
     eventType: "whatsapp_number_saved",
     actorRole: "guest",
     summary: "Guest saved WhatsApp number for RSVP and update alerts",
-    metadata: { whatsappOptIn: true },
+    metadata: { whatsappOptIn: options.optIn === true },
   }).catch(() => undefined);
 
   const fresh = await prisma.user.findUnique({ where: { id: userId } });

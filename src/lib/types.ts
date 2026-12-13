@@ -6,6 +6,7 @@ export interface UserDTO {
   email: string | null;
   phone: string | null;
   whatsappPhone: string | null;
+  whatsappUpdatesOptIn?: boolean;
   avatarUrl: string | null;
   googleSub: string | null;
   accountStatus: AccountStatus;

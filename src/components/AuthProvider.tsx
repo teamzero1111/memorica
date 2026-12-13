@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useState,
+  useRef,
 } from "react";
 import { UserDTO } from "@/lib/types";
 import { loadAuthStatus, HostedWeddingSummary, InvitedWeddingSummary } from "@/lib/auth-status";
@@ -17,6 +18,7 @@ import { CheckCircle2, Lock, X } from "lucide-react";
 export interface AuthModalOptions {
   title?: string;
   subtitle?: string;
+  dismissLabel?: string;
   claimInviteToken?: string;
   prefillName?: string;
   prefillEmail?: string;
@@ -34,6 +36,8 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
   openAuthModal: (options?: AuthModalOptions) => void;
   closeAuthModal: () => void;
+  authModalOpen: boolean;
+  editContactDetails: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -52,6 +56,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalOptions, setModalOptions] = useState<AuthModalOptions>({});
+  const [profileOpen, setProfileOpen] = useState(false);
+  const authDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (modalOpen) authDialog.current?.showModal(); }, [modalOpen]);
 
   const refreshAuth = useCallback(async () => {
     setLoading(true);
@@ -117,14 +124,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signOut,
         openAuthModal,
         closeAuthModal,
+        authModalOpen: modalOpen,
+        editContactDetails: () => setProfileOpen(true),
       }}
     >
       {children}
 
-      <WhatsAppNumberGate />
+      <WhatsAppNumberGate forceOpen={profileOpen} onClose={() => setProfileOpen(false)}/>
 
       {modalOpen && (
-        <div role="dialog" aria-modal="true" aria-label="Sign in to Memorica" className="sheet-overlay fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-950/40 sm:p-4 backdrop-blur-sm">
+        <dialog ref={authDialog} onCancel={closeAuthModal} aria-label="Sign in to Memorica" className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-3xl border-0 bg-white p-0 shadow-2xl backdrop:bg-stone-950/40">
           <div className="sheet-panel relative w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[#ffffff] p-5 sm:p-6 shadow-2xl border border-rose-100 space-y-5">
             <button
               type="button"
@@ -164,13 +173,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               onRetry={() => void refreshAuth()}
             />
             <p className="text-xs text-stone-500">Choose your Google account to continue. Memorica never sees your Google password.</p>
+            {modalOptions.dismissLabel && <button type="button" onClick={closeAuthModal} className="min-h-11 w-full text-sm font-medium text-stone-600 underline">{modalOptions.dismissLabel}</button>}
 
             <div className="flex items-center justify-center gap-1.5 pt-2 border-t border-stone-100 text-[11px] text-stone-400">
               <Lock className="h-3 w-3" />
               <span>Secure sign-in • Private event access</span>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </AuthContext.Provider>
   );

@@ -8,11 +8,10 @@ import {
   InviteClaimConflictError,
   mapGuestToDTO,
   mapWeddingToDTO,
-  submitGuestRsvp,
   trackAnalyticsEvent,
 } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
-import { RsvpStatus } from "@/lib/types";
+import { GuestRsvpError, submitSignedInRsvp } from "@/lib/guest-rsvp";
 
 export async function GET(
   req: NextRequest,
@@ -149,47 +148,7 @@ export async function POST(
     const body = await req.json();
     const currentUser = await getAuthenticatedUserFromCookies();
 
-    const {
-      name,
-      email,
-      phone,
-      rsvpStatus,
-      rsvpNote,
-      inviteToken,
-      invitationKey,
-      partySize,
-      plannedArrival,
-      plannedDeparture,
-      sharePlannedDates,
-    } = body as {
-      name?: string;
-      email?: string;
-      phone?: string;
-      rsvpStatus?: RsvpStatus;
-      rsvpNote?: string;
-      inviteToken?: string;
-      invitationKey?: string;
-      partySize?: number;
-      plannedArrival?: string | null;
-      plannedDeparture?: string | null;
-      sharePlannedDates?: boolean;
-    };
-
-    const result = await submitGuestRsvp({
-      weddingSlugOrId: params.slug,
-      invitationKey,
-      inviteToken,
-      name: name || "",
-      email,
-      phone,
-      rsvpStatus: (rsvpStatus || "yes") as RsvpStatus,
-      rsvpNote,
-      partySize,
-      plannedArrival,
-      plannedDeparture,
-      sharePlannedDates,
-      authenticatedUserId: currentUser?.id,
-    });
+    const result = await submitSignedInRsvp(currentUser?.id, params.slug, body);
 
     return NextResponse.json({
       guest: {
@@ -209,6 +168,9 @@ export async function POST(
       resolutionType: result.resolutionType,
     });
   } catch (err) {
+    if (err instanceof GuestRsvpError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+    }
     if (err instanceof InviteClaimConflictError) {
       return NextResponse.json(
         { error: err.message, code: err.code },

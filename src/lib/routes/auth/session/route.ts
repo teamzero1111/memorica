@@ -199,12 +199,13 @@ export async function PATCH(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { name, phone, onboardingCompleted, profilePhoto, whatsappPhone } = body as {
+    const { name, phone, onboardingCompleted, profilePhoto, whatsappPhone, whatsappUpdatesOptIn } = body as {
       profilePhoto?: string | null;
       name?: string;
       phone?: string;
       onboardingCompleted?: boolean;
       whatsappPhone?: string;
+      whatsappUpdatesOptIn?: boolean;
     };
 
     const existing = await prisma.user.findUnique({
@@ -215,7 +216,9 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (whatsappPhone !== undefined) {
-      await saveUserWhatsAppNumber(existing.id, whatsappPhone);
+      if (typeof whatsappPhone !== "string" || (name !== undefined && (typeof name !== "string" || !name.trim()))) throw new Error("Enter your name and WhatsApp number.");
+      if (whatsappUpdatesOptIn !== undefined && typeof whatsappUpdatesOptIn !== "boolean") throw new Error("Invalid communication preference.");
+      await saveUserWhatsAppNumber(existing.id, whatsappPhone, { name, optIn: whatsappUpdatesOptIn });
       const summary = await buildUserDashboardSummary(existing.id);
       return NextResponse.json(summary);
     }

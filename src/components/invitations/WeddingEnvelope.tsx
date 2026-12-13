@@ -1,49 +1,57 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowRight, Heart, MailOpen, Sparkles } from "lucide-react";
+import { ArrowRight, Heart, Sparkles } from "lucide-react";
 import styles from "./WeddingEnvelope.module.css";
 import type { EventMedia } from "@/lib/event-setup";
 
-export function WeddingEnvelope({ brideName, groomName, enabled = true, children }: {
-  brideName: string; groomName: string; enabled?: boolean; children: ReactNode;
+export function WeddingEnvelope({ brideName, groomName, enabled = true, storageKey, onReveal, children }: {
+  brideName: string; groomName: string; enabled?: boolean; storageKey?: string; onReveal?: () => void; children: ReactNode;
 }) {
   const [opened, setOpened] = useState(false);
   const [opening, setOpening] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const reveal = useRef<HTMLDivElement>(null);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const onRevealRef = useRef(onReveal);
+  onRevealRef.current = onReveal;
+  useEffect(() => {
+    try { if (storageKey && sessionStorage.getItem(storageKey) === "opened") setOpened(true); } catch { /* Storage is optional. */ }
+    return () => clearTimeout(timer.current);
+  }, [storageKey]);
   useEffect(() => {
     if (reveal.current) reveal.current.inert = !opened;
-    if (opened) { window.scrollTo({ top: 0, behavior: "instant" }); reveal.current?.focus({ preventScroll: true }); }
-  }, [opened]);
-  function open() {
-    if (opening) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setOpened(true); return; }
+    if (opened || !enabled) {
+      onRevealRef.current?.();
+      if (opened) {
+        try { if (storageKey) sessionStorage.setItem(storageKey, "opened"); } catch { /* Storage is optional. */ }
+        reveal.current?.focus({ preventScroll: true });
+      }
+    }
+  }, [opened, enabled, storageKey]);
+  function open(direct = false) {
+    if (opening && !direct) return;
+    clearTimeout(timer.current);
+    if (direct || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setOpened(true); return; }
     setOpening(true);
-    timer.current = setTimeout(() => setOpened(true), 1550);
+    timer.current = setTimeout(() => setOpened(true), 900);
   }
   if (!enabled) return <>{children}</>;
   const initials = `${brideName.trim().charAt(0)} & ${groomName.trim().charAt(0)}`;
   return <div className={`${styles.experience} ${!opened ? styles.sealed : ""} ${opening && !opened ? styles.opening : ""}`}>
     <div ref={reveal} tabIndex={-1} className={styles.revealed} aria-label="Your wedding invitation" aria-hidden={!opened}>{children}</div>
     {!opened && <section className={styles.cover} aria-label="A wedding invitation">
-    <div className={styles.grain} aria-hidden="true"/>
-    <div className={styles.coverBrand}><Heart size={12}/><span>MEMORICA</span></div>
-    <div className={styles.coverIntro}>
-      <span className={styles.eyebrow}>AN INVITATION, SEALED WITH LOVE</span>
-      <h1>{brideName}<em>&</em>{groomName}</h1>
-      <p>A beautiful beginning. Your presence, our joy.</p>
-    </div>
-    <button type="button" className={styles.envelope} onClick={open} disabled={opening} aria-label={`Open ${brideName} and ${groomName}’s wedding invitation`}>
-      <span className={styles.envelopeBack}/>
-      <span className={styles.letter}><span>TOGETHER WITH OUR FAMILIES</span><strong>{brideName}<i>&</i>{groomName}</strong><span>WE INVITE YOU TO OUR FOREVER</span></span>
-      <span className={styles.envelopePocket}/><span className={styles.envelopeFlap}><span/></span>
-      <span className={styles.seal}>{initials}</span>
-    </button>
-    <div className={styles.openHint}><MailOpen size={17}/><span>{opening ? "A beautiful beginning awaits…" : "Tap the seal to open your invitation"}</span></div>
-    <button type="button" onClick={() => { clearTimeout(timer.current); setOpened(true); }} className={styles.skip}>View invitation directly <ArrowRight size={13}/></button>
-    <p className={styles.coverFooter}>MADE WITH LOVE · OPEN TO EVERY INVITED HEART</p>
+      <div className={styles.coverBrand}><Heart size={14}/><span>MEMORICA</span></div>
+      <div className={styles.sealCard}>
+        <p className={styles.eyebrow}>AN INVITATION, SEALED WITH LOVE</p>
+        <h1 className={styles.coverNames}>{brideName}<em>&</em>{groomName}</h1>
+        <p className={styles.coverMessage}>Together with our families, we invite you to celebrate.</p>
+        <button type="button" className={styles.sealButton} onClick={() => open()} disabled={opening} aria-label={`Open ${brideName} and ${groomName}’s wedding invitation`}>
+          <span className={styles.seal}>{initials}</span>
+        </button>
+        <p role="status" className={styles.openHint}>{opening ? "Your invitation awaits…" : "Tap the seal to open"}</p>
+        <button type="button" onClick={() => open(true)} className={styles.skip}>View invitation directly <ArrowRight size={14}/></button>
+      </div>
+      <p className={styles.coverFooter}>WITH LOVE, {brideName.toLocaleUpperCase()} & {groomName.toLocaleUpperCase()}</p>
     </section>}
   </div>;
 }
@@ -68,8 +76,8 @@ export function RoyalInvitationHero({ brideName, groomName, dateLabel, guestName
       <h1 className={styles.names}><span>{brideName}</span><em>&</em><span>{groomName}</span></h1>
       <div className={styles.goldRule} aria-hidden="true"><span/><Sparkles size={15}/><span/></div>
       <p className={styles.heroMessage}>With full hearts, we invite you<br/>to celebrate our forever.</p>
-      <p className={styles.heroDate}>{dateLabel || "A beautiful beginning awaits"}</p>
-      <span className={styles.scrollHint}><ArrowDown size={14}/> YOUR INVITATION BELOW</span>
+      {dateLabel && <p className={styles.heroDate}>{dateLabel}</p>}
+
     </div>
   </header>;
 }
@@ -80,11 +88,11 @@ export function InvitationUpdatesPrompt({ signedIn = false, canViewUpdates = fal
   return <section className={styles.updates} aria-label="More details and wedding updates">
     <span className={styles.updatesIcon}><Heart size={20}/></span>
     <p className={styles.eyebrow}>THE CELEBRATION CONTINUES</p>
-    <h2>Stay close to every little moment.</h2>
-    <p>{signedIn && !canViewUpdates ? "You’re signed in. Use your personal invitation link or contact the hosts to open the private celebration feed." : "Announcements, guest moments and photos live in one celebration feed. Sign in to Memorica to open it."}</p>
+    <h2>Stay close to the celebration.</h2>
+    <p>{signedIn ? canViewUpdates ? "Wedding announcements, photos and guest moments, together in one place." : "Submit your RSVP to join the celebration, or open your personal invitation link." : "Sign in to submit your RSVP and see wedding announcements, photos and updates."}</p>
     {signedIn && canViewUpdates && updatesUrl
-      ? <a className={styles.signIn} href={updatesUrl}>Open the celebration feed <ArrowRight size={16}/></a>
-      : !signedIn && <button type="button" className={styles.signIn} onClick={onSignIn}>Sign in for the celebration feed <ArrowRight size={16}/></button>}
+      ? <a className={styles.signIn} href={updatesUrl}>View wedding updates <ArrowRight size={16}/></a>
+      : !signedIn && <button type="button" className={styles.signIn} onClick={onSignIn}>Sign in for RSVP & updates <ArrowRight size={16}/></button>}
     <small>The invitation is always yours to view. No sign-in needed.</small>
   </section>;
 }

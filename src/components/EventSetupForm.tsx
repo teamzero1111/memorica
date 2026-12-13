@@ -541,6 +541,7 @@ export default function EventSetupForm({
         Replacing a card updates its saved invitation link.
       </p>
       {cardUpload(`${wedding.eventTitle} — Overall event invitation`, "overall", setup.card, true)}
+      {isWedding && <PhotoInvitationEditor wedding={wedding} setup={setup} onChange={next => setSetup({...next,invitationDesign:next.invitationDesign || "uploaded"})} onFiles={files => { void upload(files,"photos"); }} busy={busy || uploading}/>}
       </>}
       {setup.subEvents.map((sub, index) => {
         const useOverall = usesOverallInvitation(setup, sub);

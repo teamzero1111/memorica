@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');
+const ts=require('typescript');const fs=require('node:fs');
+const mod={exports:{}};
+new Function('module','exports',ts.transpileModule(fs.readFileSync('src/lib/rsvp-draft.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(mod,mod.exports);
+const {readRsvpDraft,writeRsvpDraft}=mod.exports;
+const values=new Map();
+global.sessionStorage={getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v)};
+const draft={response:'yes',arrival:'2027-02-01',departure:'2027-02-03',datesLater:false,shareDates:false,savedAt:Date.now()};
+writeRsvpDraft('event-a',draft);assert.deepEqual(readRsvpDraft('event-a'),draft);assert.equal(readRsvpDraft('event-b'),null);
+writeRsvpDraft('old',{...draft,savedAt:Date.now()-31*60*1000});assert.equal(readRsvpDraft('old'),null);
+values.set('bad','broken');assert.equal(readRsvpDraft('bad'),null);
+writeRsvpDraft('invalid',{...draft,response:'unknown'});assert.equal(readRsvpDraft('invalid'),null);
+global.sessionStorage={getItem:()=>{throw Error('blocked')},setItem:()=>{throw Error('blocked')}};
+assert.equal(readRsvpDraft('event-a'),null);assert.doesNotThrow(()=>writeRsvpDraft('event-a',draft));
+console.log('PASS: RSVP choices and dates survive navigation, stay scoped and expire; malformed or unavailable storage is safe.');
