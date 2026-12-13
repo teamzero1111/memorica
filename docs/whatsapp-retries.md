@@ -47,6 +47,8 @@ memory are used. Existing callback signature checks remain unchanged.
 - Source: `src/app/api/internal/whatsapp-retries/route.ts`.
 - The function has ONLY `schedule/v1beta`, never an HTTP/path trigger. It requires
   no `CRON_SECRET` or new Meta credentials. Verify it is private after deploying.
+- Middleware explicitly returns 404 for public requests to the worker's path;
+  the private schedule invokes its function directly without HTTP middleware.
 - The handler only dispatches in `VERCEL_ENV=production`. Preview and local builds
   cannot send scheduled invitations. Static schedules may appear in other
   environments, but those invocations are no-ops.
