@@ -36,7 +36,7 @@ export function invitationPayload(input: {phone:string;name:string;title:string;
   return {messaging_product:"whatsapp",to:phone,type:"template",...(input.attemptToken ? {biz_opaque_callback_data:input.attemptToken} : {}),template:{name:config.template,language:{code:config.language},components:[{type:"body",parameters:parameters.map(value=>({type:"text",text:text(value)}))}]}};
 }
 export class WhatsAppSendError extends Error {
-  constructor(message:string, public uncertain = false) { super(message); }
+  constructor(message:string, public uncertain = false, public code: number | null = null) { super(message); }
 }
 export async function sendWhatsAppInvitation(input: {phone:string;name:string;title:string;url:string;groomName?:string;brideName?:string;attemptToken?:string}, transport: typeof fetch = fetch) {
   const config = whatsappConfig();
@@ -88,7 +88,7 @@ async function sendPayload(payload:unknown,config:ReturnType<typeof whatsappConf
       131047:"Meta requires an approved template for this invitation.",
       130429:"WhatsApp is rate limited. Please wait before trying again.",
     };
-    throw new WhatsAppSendError(messages[code] || `Meta rejected the message${Number.isFinite(code)?` (code ${code})`:""}. Check the WhatsApp account configuration.`);
+    throw new WhatsAppSendError(messages[code] || `Meta rejected the message${Number.isFinite(code)?` (code ${code})`:""}. Check the WhatsApp account configuration.`, false, Number.isSafeInteger(code) && code > 0 ? code : null);
   }
   const id = data?.messages?.[0]?.id;
   if (typeof id !== "string" || !id) throw new WhatsAppSendError("Meta’s response did not include a message ID. Check before resending.", true);

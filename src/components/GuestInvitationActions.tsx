@@ -13,6 +13,7 @@ export default function GuestInvitationActions({ wedding, guests, onCompleted }:
   const [action, setAction] = useState<"copy" | "send" | null>(null);
   const [invitationKey, setInvitationKey] = useState("");
   const [consent, setConsent] = useState(false);
+  const [autoRetry, setAutoRetry] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeType, setNoticeType] = useState<"success" | "error" | "warning">("success");
@@ -27,6 +28,7 @@ export default function GuestInvitationActions({ wedding, guests, onCompleted }:
     if (!choice || !guests.length || busy || (action === "send" && (!consent || missingPhone))) return;
     setBusy(true); setNotice("");
     const completed: string[] = [];
+    let queued = 0;
     const failures: string[] = [];
     try {
       if (action === "copy") {
@@ -47,18 +49,19 @@ export default function GuestInvitationActions({ wedding, guests, onCompleted }:
           const response = await fetch(`/api/weddings/${wedding.id}/whatsapp`, {
             method: "POST", credentials: "same-origin",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ guestId: guest.id, invitationKey: choice.key, consentConfirmed: true }),
+            body: JSON.stringify({ guestId: guest.id, invitationKey: choice.key, consentConfirmed: true, autoRetryEnabled: autoRetry }),
           });
           const data = await response.json().catch(() => null);
           if (!response.ok) throw new Error(typeof data?.error === "string" ? data.error : `The send request failed (HTTP ${response.status}). Check the send status before retrying.`);
-          if (data?.status !== "accepted") throw new Error("The send result could not be confirmed. Check the send status before retrying.");
+          if (data?.status !== "accepted" && data?.status !== "retry_scheduled") throw new Error("The send result could not be confirmed. Check the send status before retrying.");
+          if (data.status === "retry_scheduled") queued++;
           completed.push(guest.id);
         } catch (error) {
           failures.push(`${guest.name}: ${error instanceof Error ? error.message : "Could not confirm the result. Check before retrying."}`);
         }
       }
       const result = completed.length
-        ? `${completed.length} invitation(s) accepted by WhatsApp. Delivery is not yet confirmed.`
+        ? `${completed.length - queued} invitation(s) accepted by WhatsApp. Delivery is not yet confirmed.${queued ? ` ${queued} invitation(s) queued for automatic sending after the waiting period.` : ""}`
         : "No accepted WhatsApp sends were confirmed. Check the send status before retrying.";
       setNotice([result, ...failures].join("\n"));
       setNoticeType(failures.length ? "error" : "success");
@@ -93,6 +96,7 @@ export default function GuestInvitationActions({ wedding, guests, onCompleted }:
         {action === "send" && <>
           {missingPhone && <p role="alert" className="text-sm text-red-700">Every selected guest needs a mobile number before sending.</p>}
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={consent} disabled={busy} onChange={e => setConsent(e.target.checked)}/><span>These guests agreed to receive event invitations from Memorica on WhatsApp.</span></label>
+          <label className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm"><input type="checkbox" checked={autoRetry} disabled={busy} onChange={e => setAutoRetry(e.target.checked)}/><span>Automatically retry confirmed Meta 131049 failures after 24 hours, up to three times. You can cancel scheduled retries from the guest list.</span></label>
         </>}
         {notice && <p role={noticeType === "error" ? "alert" : "status"} className={`whitespace-pre-line rounded-xl p-3 text-sm ${noticeType === "error" ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-900"}`}>{notice}</p>}
         <div className="sheet-actions flex gap-3"><button type="button" disabled={busy} onClick={() => setAction(null)} className="rounded-xl border px-4 py-2">Cancel</button><button type="button" onClick={() => {void complete();}} disabled={busy || !choice || !guests.length || (action === "send" && (!consent || missingPhone))} className="rounded-xl bg-rose-700 px-4 py-2 font-semibold text-white disabled:opacity-40">{busy ? "Processing…" : action === "send" ? "Send invitation" : "Copy personal links"}</button></div>

@@ -39,6 +39,7 @@ model User {
   familyPollVotes     FamilyPollVote[]
   familyTasksCreated  FamilyTask[]
   contactTests        WhatsAppContactTest[]
+  retryAuthorizations WhatsAppInvitation[] @relation("RetryAuthorizer")
 }
 
 model Session {
@@ -218,9 +219,47 @@ model WhatsAppInvitation {
   error         String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+  errorCode     Int?
+  autoRetryEnabled Boolean @default(false)
+  retryCount    Int      @default(0)
+  nextRetryAt   DateTime?
+  retryStoppedReason String?
+  authorizedByUserId String?
+  authorizedBy User? @relation("RetryAuthorizer", fields: [authorizedByUserId], references: [id], onDelete: SetNull)
+  senderPhoneNumberId String?
+  templateName String?
+  templateLanguage String?
+  attempts WhatsAppInvitationAttempt[]
 
   @@unique([guestId, invitationKey])
   @@index([messageId])
+  @@index([autoRetryEnabled, nextRetryAt])
+  @@index([recipient, status])
+}
+
+model WhatsAppInvitationAttempt {
+  id String @id @default(cuid())
+  invitationId String
+  invitation WhatsAppInvitation @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  attemptToken String @unique
+  messageId String?
+  status String @default("sending")
+  errorCode Int?
+  error String?
+  statusAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([messageId])
+  @@index([invitationId, status])
+}
+
+model WhatsAppRecipientState {
+  senderPhoneNumberId String
+  recipient String
+  blockedUntil DateTime?
+  optedOut Boolean @default(false)
+  inFlightToken String?
+  inFlightUntil DateTime?
+  @@id([senderPhoneNumberId, recipient])
 }
 
 model WhatsAppUpdateNotification {

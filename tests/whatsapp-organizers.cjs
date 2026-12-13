@@ -32,6 +32,11 @@ function load(file, mocks = {}) {
     }) },
     "@/lib/event-setup": { missingEventDetails:() => missingDetails, invitationOptions:() => [{key:"overall",title:"Test wedding"}] },
     "@/lib/whatsapp": {...transport,sendWhatsAppInvitation:async () => { sends++; return "wamid.mock-only"; }},
+    "@/lib/whatsapp-retries": {
+      reserveInvitationSend:async input => ({delivery:{id:"test-reservation",guestId:input.guestId,invitationKey:input.invitationKey},queued:false}),
+      completeInvitationSend:async () => { sends++; return {status:"accepted",message:"Synthetic accepted send"}; },
+      InvitationRetryError:class extends Error {},
+    },
     "@/lib/prisma": {prisma:{
       guest:{findFirst:async ({where}) => ({id:where.id,weddingId:where.weddingId,name:"Test Guest",phone:"+919876543210",inviteToken:"test-invite",invitationStatus:"not_shared"}),update:async () => ({}),findMany:async ({where}) => {
         assert.equal(where.weddingId,"event-a"); assert.equal(where.phone.endsWith,"3210"); return guestRows;

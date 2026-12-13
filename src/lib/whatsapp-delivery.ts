@@ -2,6 +2,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { WhatsAppInvitation, WhatsAppUpdateNotification } from "@prisma/client";
 import { prisma } from "./prisma";
+import { applyInvitationReport } from "./whatsapp-retries";
 
 export function deliveryReportingConfig() {
   const appSecret = (process.env.WHATSAPP_APP_SECRET || "").trim();
@@ -68,6 +69,10 @@ export async function applyDeliveryReports(payload: unknown) {
         if (!Number.isFinite(statusAt.getTime())) continue;
         const attemptToken = typeof item.biz_opaque_callback_data === "string" && /^[a-f0-9]{64}$/.test(item.biz_opaque_callback_data) ? item.biz_opaque_callback_data : null;
         const reportStatus = status as ReportStatus;
+        const errorCodeValue = record(array(item.errors)[0]).code;
+        const errorCode = typeof errorCodeValue === "number" && Number.isSafeInteger(errorCodeValue) && errorCodeValue > 0 ? errorCodeValue : null;
+        if (await applyInvitationReport({ messageId, attemptToken, status: reportStatus, statusAt, errorCode,
+          error: reportStatus === "failed" ? failureMessage(item.errors) : null })) continue;
         // Compare-and-set prevents concurrent or out-of-order reports from
         // replacing Delivered/Read with Sent/Failed. Retries get a new token.
         // Reports apply to both invitation deliveries and update broadcasts.

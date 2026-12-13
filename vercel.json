@@ -1,4 +1,16 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm run build"
+  "buildCommand": "npm run build",
+  "functions": {
+    "src/app/api/internal/whatsapp-retries/route.ts": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "whatsapp-invitation-retries": {
+      "schedule": "*/15 * * * *",
+      "jitter": 15,
+      "function": "api/internal/whatsapp-retries"
+    }
+  }
 }

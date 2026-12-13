@@ -1001,7 +1001,7 @@ export default function HostWeddingWorkspacePage() {
 
                       </div>
 
-                      <WhatsAppDeliveryStatus deliveries={whatsappDelivery.deliveries.filter(delivery => delivery.guestId === g.id)}/>
+                      <WhatsAppDeliveryStatus deliveries={whatsappDelivery.deliveries.filter(delivery => delivery.guestId === g.id)} onRetryChange={whatsappDelivery.changeRetry}/>
                       <p className="text-xs text-emerald-800">{g.addedByName ? `Added by ${g.addedByName}` : g.source === "self_rsvp" ? "Joined through an invitation" : "Added before organizer tracking"}</p>
                       <div className="text-xs text-stone-500 flex flex-wrap items-center gap-3">
                         {g.email && <span>{g.email}</span>}

@@ -82,6 +82,7 @@ function load(file, mocks = {}) {
     });
     const send=()=>sendRoute.POST(new NextRequest(`https://memorica.example/api/weddings/${wedding.id}/whatsapp`,{method:"POST",body:JSON.stringify({guestId:guest.id,invitationKey:"overall",consentConfirmed:true})}),{params:{id:wedding.id}});
     await prisma.whatsAppInvitation.delete({where:{id:row.id}});
+    await prisma.whatsAppRecipientState.deleteMany({}); // New independent send scenario.
     assert.equal((await send()).status,200);
     row=await prisma.whatsAppInvitation.findUniqueOrThrow({where:{guestId_invitationKey:{guestId:guest.id,invitationKey:"overall"}}});
     assert.equal(row.status,"read","A callback arriving before the HTTP response must survive the Accepted write");assert.equal(row.messageId,"wamid.early");
@@ -89,9 +90,11 @@ function load(file, mocks = {}) {
     await prisma.whatsAppInvitation.update({where:{id:row.id},data:{status:"failed",error:"Meta code 131050: Opted out",attemptToken:oldAttempt,messageId:"wamid.original",statusAt:new Date()}});
     assert.equal((await send()).status,409);
     await prisma.whatsAppInvitation.update({where:{id:row.id},data:{error:"Meta code 131049: Limited",statusAt:new Date()}});
+    await prisma.whatsAppRecipientState.updateMany({data:{optedOut:false,blockedUntil:null}}); // Independent limit fixture, not an opt-out reversal API.
     assert.equal((await send()).status,409);
     mode="retry";
     await prisma.whatsAppInvitation.update({where:{id:row.id},data:{error:"Meta code 131026: Could not deliver"}});
+    await prisma.whatsAppRecipientState.updateMany({data:{blockedUntil:null}});
     assert.equal((await send()).status,200);
     row=await current();assert.equal(row.status,"accepted");assert.equal(row.messageId,"wamid.retry");assert.notEqual(row.attemptToken,oldAttempt);
     await notify(report("wamid.original","failed",{biz_opaque_callback_data:oldAttempt,errors:[{code:131049}]}));
