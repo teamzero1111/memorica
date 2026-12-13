@@ -37,6 +37,16 @@ export default function GuestEventUpdatesPage() {
     "AUTH_REQUIRED" | "FORBIDDEN_NOT_INVITED" | "NOT_FOUND" | null
   >(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [urlGuestToken, setUrlGuestToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const token = new URLSearchParams(window.location.search).get("guest");
+      if (token) setUrlGuestToken(token);
+    } catch {
+      return;
+    }
+  }, []);
 
   const fetchUpdates = useCallback(async () => {
     setLoading(true);
@@ -87,6 +97,11 @@ export default function GuestEventUpdatesPage() {
     fetchUpdates();
   }, [fetchUpdates, user?.id]);
 
+  const personalInviteToken = guestRecord?.inviteToken || urlGuestToken;
+  const inviteHref = personalInviteToken
+    ? `/invite/${params.slug}?guest=${encodeURIComponent(personalInviteToken)}`
+    : `/invite/${params.slug}`;
+
   if (loading) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-16 text-center space-y-3">
@@ -117,6 +132,7 @@ export default function GuestEventUpdatesPage() {
               onClick={() =>
                 openAuthModal({
                   title: "Verify Account for Live Wedding Updates",
+                  ...(urlGuestToken ? { claimInviteToken: urlGuestToken } : {}),
                 })
               }
               className="w-full flex items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 py-3 text-xs font-semibold text-white shadow-sm hover:bg-rose-800 transition"
@@ -125,7 +141,7 @@ export default function GuestEventUpdatesPage() {
             </button>
 
             <Link
-              href={`/invite/${params.slug}`}
+              href={inviteHref}
               className="block w-full rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-100 transition"
             >
               ← View Invitation & Submit RSVP
@@ -158,7 +174,7 @@ export default function GuestEventUpdatesPage() {
 
           <div className="pt-2 flex flex-col sm:flex-row justify-center gap-2.5">
             <Link
-              href={`/invite/${params.slug}`}
+              href={inviteHref}
               className="rounded-xl bg-rose-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-rose-800 transition"
             >
               Open Invitation & RSVP

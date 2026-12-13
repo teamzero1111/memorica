@@ -1258,12 +1258,33 @@ export async function submitGuestRsvp(params: {
     throw new InviteClaimConflictError();
   }
 
+  const isClaimedByOther = (guest: Guest) =>
+    Boolean(
+      guest.linkedUserId && guest.linkedUserId !== params.authenticatedUserId
+    );
+  const claimableContactMatch = (matches: (guest: Guest) => boolean) =>
+    weddingGuests.find((g) => !isClaimedByOther(g) && matches(g));
   const emailMatch = cleanEmail
-    ? weddingGuests.find((g) => emailsMatch(g.email, cleanEmail))
+    ? claimableContactMatch((g) => emailsMatch(g.email, cleanEmail))
     : undefined;
   const phoneMatch = cleanPhone
-    ? weddingGuests.find((g) => phonesMatch(g.phone, cleanPhone))
+    ? claimableContactMatch((g) => phonesMatch(g.phone, cleanPhone))
     : undefined;
+  if (
+    !targetGuest &&
+    !emailMatch &&
+    !phoneMatch &&
+    weddingGuests.some(
+      (g) =>
+        isClaimedByOther(g) &&
+        ((cleanEmail && emailsMatch(g.email, cleanEmail)) ||
+          (cleanPhone && phonesMatch(g.phone, cleanPhone)))
+    )
+  ) {
+    throw new InviteClaimConflictError(
+      "This email or phone number belongs to a guest invitation claimed by a verified Google account. Sign in with that account to update the RSVP, or ask the host for your own invitation link."
+    );
+  }
 
   let resolutionType: "updated_existing" | "created_new" | "flagged_conflict" =
     "updated_existing";

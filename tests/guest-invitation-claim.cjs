@@ -237,6 +237,47 @@ function loadTs(file) {
       "Email/phone matching must not attach a second account to a claimed guest"
     );
 
+    // 5b. Contact-detail RSVPs cannot edit a guest claimed by another account.
+    await assert.rejects(
+      submitGuestRsvp({
+        weddingSlugOrId: wedding.slug,
+        name: "Impostor Guest",
+        email: "ravi.claim@example.com",
+        phone: "+919876543211",
+        rsvpStatus: "no",
+        authenticatedUserId: second.user.id,
+      }),
+      /claimed/i,
+      "Contact matching must not edit a guest claimed by another account"
+    );
+    await assert.rejects(
+      submitGuestRsvp({
+        weddingSlugOrId: wedding.slug,
+        name: "Impostor Guest",
+        email: "ravi.claim@example.com",
+        phone: "+919876543211",
+        rsvpStatus: "no",
+      }),
+      /claimed/i,
+      "Anonymous contact matching must not edit a claimed guest"
+    );
+    guest = await prisma.guest.findUnique({ where: { id: raviGuestId } });
+    assert.equal(guest.linkedUserId, raviClaimer.user.id);
+    assert.equal(guest.name, "Ravi Guest");
+    assert.equal(guest.email, "ravi.claim@example.com");
+    assert.equal(guest.phone, "+919876543211");
+    assert.equal(guest.rsvpStatus, "pending");
+    const ownContactUpdate = await submitGuestRsvp({
+      weddingSlugOrId: wedding.slug,
+      name: "Ravi Guest",
+      email: "ravi.claim@example.com",
+      phone: "+919876543211",
+      rsvpStatus: "maybe",
+      authenticatedUserId: raviClaimer.user.id,
+    });
+    assert.equal(ownContactUpdate.guest.id, raviGuestId);
+    assert.equal(ownContactUpdate.guest.rsvpStatus, "maybe");
+
     // 6. Unclaimed personal links still allow frictionless anonymous RSVP.
     const addThree = await addGuestsToWedding({
       weddingId: wedding.id,
@@ -305,7 +346,7 @@ function loadTs(file) {
     assert.equal(guest.linkedUserId, newClaimer.user.id);
 
     console.log(
-      "PASS: first-claim binding, cross-account rejection, idempotent re-sign-in, locked RSVP link, protected email matching, frictionless unclaimed RSVP, organizer-only reset and re-claim. No real accounts or messages used."
+      "PASS: first-claim binding, cross-account rejection, idempotent re-sign-in, locked RSVP link, protected email matching, contact-edit protection, frictionless unclaimed RSVP, organizer-only reset and re-claim. No real accounts or messages used."
     );
   } finally {
     await prisma.$disconnect();

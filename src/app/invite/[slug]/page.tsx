@@ -290,6 +290,9 @@ function PublicWeddingInvitationContent() {
   const groomFamily = [wedding.setup.partnerOneMother, wedding.setup.partnerOneFather].filter(Boolean).join(" & ");
   const brideFamily = [wedding.setup.partnerTwoMother, wedding.setup.partnerTwoFather].filter(Boolean).join(" & ");
   const photoInvitation = wedding.setup.invitationDesign === "photo-envelope";
+  const updatesUrl = activeInviteToken
+    ? `/events/${wedding.slug}/updates?guest=${encodeURIComponent(activeInviteToken)}`
+    : `/events/${wedding.slug}/updates`;
 
   return (
     <WeddingEnvelope enabled={wedding.eventType === "Wedding"} brideName={wedding.setup.brideName} groomName={wedding.setup.groomName}>
@@ -740,7 +743,7 @@ function PublicWeddingInvitationContent() {
               )}
             </div>
 
-            <InvitationUpdatesPrompt signedIn={Boolean(user)} canViewUpdates={Boolean(viewerAccess?.canViewUpdates)} updatesUrl={`/events/${wedding.slug}/updates`} onSignIn={() => openAuthModal({
+            <InvitationUpdatesPrompt signedIn={Boolean(user)} canViewUpdates={Boolean(viewerAccess?.canViewUpdates)} updatesUrl={updatesUrl} onSignIn={() => openAuthModal({
               title: "Stay close to the celebration",
               subtitle: personalizedGuest?.claimedByOther
                 ? "Sign in with the same Google account used to claim this personal invitation."
@@ -748,7 +751,7 @@ function PublicWeddingInvitationContent() {
               claimInviteToken: activeInviteToken,
               prefillName: guestName,
               prefillEmail: guestEmail,
-              onSuccess: () => { router.push(`/events/${wedding.slug}/updates`); },
+              onSuccess: () => { router.push(updatesUrl); },
             })}/>
 
             {/* Keep deferred spaces out of the invitation and RSVP journey. */}
