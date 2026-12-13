@@ -6,6 +6,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { WeddingEnvelope } from "@/components/invitations/WeddingEnvelope";
 import InvitationContents from "@/components/invitations/InvitationContents";
+import GuestSignInBanner from "@/components/invitations/GuestSignInBanner";
 import GuestRsvp, { type RsvpGuest } from "@/components/invitations/GuestRsvp";
 import type { InvitationPreviewModel } from "@/lib/invitation-preview";
 
@@ -39,8 +40,8 @@ function PublicInvitationPage() {
   if (error) return <div className="mx-auto max-w-md space-y-4 p-8 text-center"><h1 className="font-serif text-2xl">Invitation unavailable</h1><p className="text-sm text-stone-600">{error}</p><button type="button" onClick={() => void load()} className="min-h-11 px-4 text-emerald-800 underline">Try again</button><Link href="/" className="block text-sm underline">Return to Memorica</Link></div>;
   if (!data) return <p role="status" className="p-8 text-center text-sm text-stone-600">Opening your invitation…</p>;
   return <WeddingEnvelope enabled={data.wedding.eventType === "Wedding"} brideName={data.wedding.setup.brideName} groomName={data.wedding.setup.groomName} storageKey={`memorica:opened:${slug}:${invitation}`} onReveal={() => setRevealed(true)}>
-    <InvitationContents event={data.wedding} guestName={data.personalizedGuest?.name}>
-      <GuestRsvp key={`${slug}:${invitation}:${token || "public"}`} slug={slug} invitationKey={data.wedding.selectedInvitationKey} inviteToken={token} guest={data.personalizedGuest} revealed={revealed} canViewUpdates={data.viewerAccess.canViewUpdates} onSaved={load}/>
+    <InvitationContents event={data.wedding} guestName={data.personalizedGuest?.name} topContent={<GuestSignInBanner inviteToken={token || data.personalizedGuest?.inviteToken} canViewUpdates={data.viewerAccess.canViewUpdates} canManage={data.viewerAccess.canManage} slug={slug}/>}>
+      <GuestRsvp key={`${slug}:${invitation}:${token || "public"}`} slug={slug} invitationKey={data.wedding.selectedInvitationKey} inviteToken={token} guest={data.personalizedGuest} revealed={revealed} canViewUpdates={data.viewerAccess.canViewUpdates} canManage={data.viewerAccess.canManage} confirmAfterSignIn={query.get("rsvp") === "confirm"} onSaved={load}/>
     </InvitationContents>
   </WeddingEnvelope>;
 }

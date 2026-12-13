@@ -40,7 +40,7 @@ export async function GET(
     return NextResponse.json(
       {
         error:
-          "Access Denied: Your account is not on the invitation list for this wedding. Live event updates are restricted to verified guests and the event host.",
+          "Confirm Yes in your invitation to view the wedding feed and updates.",
         code: "FORBIDDEN_NOT_INVITED",
         weddingSummary: {
           id: access.wedding.id,

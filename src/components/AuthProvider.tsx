@@ -19,6 +19,7 @@ export interface AuthModalOptions {
   title?: string;
   subtitle?: string;
   dismissLabel?: string;
+  returnTo?: string;
   claimInviteToken?: string;
   prefillName?: string;
   prefillEmail?: string;
@@ -169,7 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               configured={googleOAuthConfigured}
               loading={loading}
               accountError={authError}
-              href={`/api/auth/google?returnTo=${encodeURIComponent(typeof window !== "undefined" ? window.location.pathname + window.location.search : "/")}&claimInviteToken=${encodeURIComponent(modalOptions.claimInviteToken || "")}`}
+              href={`/api/auth/google?returnTo=${encodeURIComponent(modalOptions.returnTo || (typeof window !== "undefined" ? window.location.pathname + window.location.search : "/"))}&claimInviteToken=${encodeURIComponent(modalOptions.claimInviteToken || "")}`}
               onRetry={() => void refreshAuth()}
             />
             <p className="text-xs text-stone-500">Choose your Google account to continue. Memorica never sees your Google password.</p>

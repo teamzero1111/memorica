@@ -361,7 +361,7 @@ export default function CelebrationSocialHub({
               ? "Sign In to Join the Celebration"
               : errorCode === "WHATSAPP_NUMBER_REQUIRED"
               ? "One Quick Step to Join the Feed"
-              : "Invited Guests Only"}
+              : "Confirm your attendance"}
           </h1>
           <p className="text-sm text-stone-600 leading-relaxed">
             {errorCode === "WHATSAPP_NUMBER_REQUIRED"

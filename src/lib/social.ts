@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { backfillUserWhatsAppPhone, getWeddingAccess } from "./db";
 import { whatsappConfig } from "./whatsapp";
+import { getEligibleUpdateRecipients } from "./whatsapp-updates";
 import {
   normalizeGuestGroup,
   SocialReactionId,
@@ -161,7 +162,7 @@ export async function getSocialHubData(
   if (!access.wedding) throw new Error("Celebration not found.");
   if (!access.canAccessSocial) {
     throw new Error(
-      "Access denied: Only invited verified guests and organizers can view this celebration page."
+      "Access denied: Confirm Yes in your invitation to open the wedding feed and updates. Organizers retain their access."
     );
   }
 
@@ -246,18 +247,10 @@ export async function getSocialHubData(
   } | null = null;
   if (access.canManage) {
     const config = whatsappConfig();
-    const rows = await prisma.guest.findMany({
-      where: { weddingId },
-      select: {
-        phone: true,
-        linkedUser: { select: { whatsappPhone: true } },
-      },
-    });
+    const rows = await getEligibleUpdateRecipients(access.wedding);
     broadcast = {
       templateConfigured: !config.missing.length && config.updateTemplateValid,
-      recipientCount: rows.filter(
-        (g) => Boolean(g.phone || g.linkedUser?.whatsappPhone)
-      ).length,
+      recipientCount: rows.length,
     };
   }
 

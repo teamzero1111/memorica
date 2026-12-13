@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { prisma } from "./prisma";
 import { validateIdentifier } from "./contact-validation";
+import { accountGuest, canViewCelebration } from "./guest-access";
 import {
   sendWhatsAppUpdateNotification,
   whatsappConfig,
@@ -25,6 +26,26 @@ export type BroadcastResult =
 const MAX_BROADCAST_RECIPIENTS = 250;
 const SEND_CONCURRENCY = 5;
 
+/** The count and actual sends use the same RSVP, role and explicit opt-in rules. */
+export async function getEligibleUpdateRecipients(wedding: Pick<WeddingDTO, "id" | "ownerUserId">, guestId?: string) {
+  const [guests, memberships, preferences] = await Promise.all([
+    prisma.guest.findMany({
+      where: { weddingId: wedding.id, linkedUser: { is: { accountStatus: "verified", whatsappConsentAt: { not: null } } } },
+      select: { id: true, name: true, phone: true, linkedUserId: true, rsvpStatus: true, rsvpUpdatedAt: true, linkedUser: { select: { whatsappPhone: true, whatsappConsentAt: true } } },
+    }),
+    prisma.eventMembership.findMany({ where: { weddingId: wedding.id, membershipStatus: "active" }, select: { userId: true, role: true, linkedGuestId: true } }),
+    prisma.whatsAppRecipientState.findMany({ where: { senderPhoneNumberId: whatsappConfig().phoneNumberId, optedOut: true }, select: { recipient: true } }),
+  ]);
+  const organizers = new Set([wedding.ownerUserId, ...memberships.filter(row => ["co_admin", "host"].includes(row.role)).map(row => row.userId)]);
+  const optedOut = new Set(preferences.map(row => row.recipient));
+  return guests.filter(guest => (!guestId || guest.id === guestId) && guest.id === accountGuest(guests, guest.linkedUserId!, memberships.find(row => row.userId === guest.linkedUserId)?.linkedGuestId)?.id && canViewCelebration(Boolean(guest.linkedUserId && organizers.has(guest.linkedUserId)), guest.rsvpStatus))
+    .map(guest => ({ guestId: guest.id, name: guest.name, phone: guest.linkedUser?.whatsappPhone || guest.phone, consentAt: guest.linkedUser!.whatsappConsentAt! }))
+    .flatMap(guest => {
+      try { const phone = validateIdentifier(guest.phone || "", "phone"); return optedOut.has(phone) ? [] : [{ ...guest, phone }]; }
+      catch { return []; }
+    });
+}
+
 export async function broadcastEventUpdate(params: {
   wedding: WeddingDTO;
   update: EventUpdateDTO;
@@ -37,24 +58,7 @@ export async function broadcastEventUpdate(params: {
     return { status: "skipped", reason: "sender_not_configured" };
   }
 
-  const guests = await prisma.guest.findMany({
-    where: { weddingId: params.wedding.id },
-    select: {
-      id: true,
-      name: true,
-      phone: true,
-      linkedUser: { select: { whatsappPhone: true } },
-    },
-  });
-
-  const recipients = guests
-    .map((g) => ({
-      guestId: g.id,
-      name: g.name,
-      phone: g.phone || g.linkedUser?.whatsappPhone || null,
-    }))
-    .filter((r) => Boolean(r.phone))
-    .slice(0, MAX_BROADCAST_RECIPIENTS);
+  const recipients = (await getEligibleUpdateRecipients(params.wedding)).slice(0, MAX_BROADCAST_RECIPIENTS);
 
   if (!recipients.length) {
     return { status: "skipped", reason: "no_recipients" };
@@ -72,12 +76,16 @@ export async function broadcastEventUpdate(params: {
     const chunk = recipients.slice(i, i + SEND_CONCURRENCY);
     await Promise.all(
       chunk.map(async (recipient) => {
+        const live = (await getEligibleUpdateRecipients(params.wedding, recipient.guestId))[0];
+        if (!live) return;
         let normalized: string;
         try {
-          normalized = validateIdentifier(recipient.phone || "", "phone");
+          normalized = validateIdentifier(live.phone || "", "phone");
         } catch {
           return;
         }
+        const preferences = await prisma.whatsAppRecipientState.findUnique({ where: { senderPhoneNumberId_recipient: { senderPhoneNumberId: config.phoneNumberId, recipient: normalized } } });
+        if (preferences?.optedOut) return;
 
         const attemptToken = randomBytes(32).toString("hex");
         let row: { id: string };
@@ -87,7 +95,7 @@ export async function broadcastEventUpdate(params: {
               updateId: params.update.id,
               guestId: recipient.guestId,
               recipient: normalized,
-              consentAt: new Date(),
+              consentAt: live.consentAt,
               attemptToken,
             },
             select: { id: true },
@@ -97,11 +105,18 @@ export async function broadcastEventUpdate(params: {
           return;
         }
 
+        // The guest may have changed their RSVP or withdrawn consent while the
+        // batch was running. Recheck immediately before handing it to Meta.
+        const beforeSend = (await getEligibleUpdateRecipients(params.wedding, recipient.guestId))[0];
+        if (!beforeSend || beforeSend.phone !== live.phone) {
+          await prisma.whatsAppUpdateNotification.updateMany({ where: { id: row.id, attemptToken, status: "sending" }, data: { status: "cancelled", error: "Guest is no longer eligible for wedding updates." } });
+          return;
+        }
         attempted += 1;
         try {
           const messageId = await sendWhatsAppUpdateNotification({
             phone: normalized,
-            name: recipient.name,
+            name: beforeSend.name,
             title: params.wedding.eventTitle,
             updateText: params.update.textContent,
             url: feedUrl,

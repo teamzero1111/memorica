@@ -19,6 +19,7 @@ export interface HostedWeddingSummary extends WeddingDTO {
 export interface InvitedWeddingSummary extends WeddingDTO {
   myRole?: "close_family" | "guest";
   canAccessFamily?: boolean;
+  canAccessSocial?: boolean;
   myRsvpStatus: RsvpStatus;
   myInviteToken?: string;
   updatesCount: number;

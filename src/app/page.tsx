@@ -72,6 +72,7 @@ export default function HomePage() {
 
   useEffect(() => {
     if (userPickedView || loading) return;
+    if (new URLSearchParams(window.location.search).get("view") === "invited") { setDashboardView("invited"); setUserPickedView(true); return; }
     const ongoing = eventGroups.find((g) => g.id === "ongoing")?.events.length || 0;
     const upcoming = eventGroups.find((g) => g.id === "upcoming")?.events.length || 0;
     const past = eventGroups.find((g) => g.id === "past")?.events.length || 0;
@@ -727,12 +728,13 @@ export default function HomePage() {
                   >
                     Invitation &amp; RSVP
                   </Link>
-                  <Link
+                  {w.canAccessSocial && <Link
                     className="card-secondary"
                     href={`/events/${w.slug}/social`}
                   >
-                    Celebration feed
-                  </Link>
+                    Wedding feed
+                  </Link>}
+                  {!w.canAccessSocial && <p className="w-full text-xs text-stone-500">Confirm Yes in Invitation &amp; RSVP to unlock the wedding feed and updates.</p>}
 
                 </div>
               </article>

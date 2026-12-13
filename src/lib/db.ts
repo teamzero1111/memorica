@@ -1,5 +1,6 @@
 import { contactValues } from "./contact-import";
 import { validPhone } from "./contact-validation";
+import { accountGuest, canViewCelebration } from "./guest-access";
 import { parseEventSetup, normalizeEventSetup, EVENT_TYPES, missingEventDetails, validateSubEventDates, invitationOptions } from "./event-setup";
 import { normalizeEventMood, normalizeGuestGroup } from "./format";
 import crypto from "crypto";
@@ -628,7 +629,7 @@ export async function getWeddingAccess(
 
   // A guest record belongs to exactly one verified account once claimed.
   // Match the caller's own guest first, then only unclaimed guests by contact.
-  const ownGuest = weddingGuests.find((g) => g.linkedUserId === user.id);
+  const ownGuest = accountGuest(weddingGuests, user.id, membership?.linkedGuestId);
   const unclaimedContactGuest = ownGuest
     ? undefined
     : weddingGuests.find(
@@ -676,6 +677,7 @@ export async function getWeddingAccess(
     const rawRole = membership?.membershipStatus === "active" ? membership.role : "guest";
     const isCoAdmin = rawRole === "co_admin" || rawRole === "host";
     const isCloseFamily = rawRole === "close_family";
+    const celebrationAccess = canViewCelebration(isCoAdmin, matchingGuest?.rsvpStatus);
     const detailedRole: EventAccessRole = isCoAdmin
       ? "co_admin"
       : isCloseFamily
@@ -690,9 +692,9 @@ export async function getWeddingAccess(
       canManage: isCoAdmin,
       canManageRoles: false,
       canAccessFinances: isCoAdmin,
-      canAccessFamily: isCoAdmin || isCloseFamily,
-      canAccessSocial: true,
-      canViewUpdates: true,
+      canAccessFamily: isCoAdmin || (isCloseFamily && celebrationAccess),
+      canAccessSocial: celebrationAccess,
+      canViewUpdates: celebrationAccess,
       guestRecord: matchingGuest
         ? mapGuestToDTO({
             ...matchingGuest,

@@ -19,6 +19,7 @@ import {
   trackAnalyticsEvent,
 } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
+import { accountGuest, canViewCelebration } from "@/lib/guest-access";
 
 async function buildUserDashboardSummary(userId: string) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
@@ -118,28 +119,29 @@ async function buildUserDashboardSummary(userId: string) {
       : [];
 
   const invitedWeddings = invitedWeddingRows.map((w) => {
-    const guestRecord = w.guests.find(
+    const mem = membershipByWedding.get(w.id);
+    const guestRecord = accountGuest(w.guests, user.id, mem?.linkedGuestId) || w.guests.find(
       (g) =>
         g.linkedUserId === user.id ||
         (!g.linkedUserId &&
           ((user.email && emailsMatch(g.email, user.email)) ||
             (user.phone && phonesMatch(g.phone, user.phone))))
     );
-    const mem = membershipByWedding.get(w.id);
     const isCloseFamily = mem?.role === "close_family";
     return {
       ...mapWeddingToDTO(w),
       myRole: (isCloseFamily ? "close_family" : "guest") as
         | "close_family"
         | "guest",
-      canAccessFamily: isCloseFamily,
+      canAccessFamily: isCloseFamily && canViewCelebration(false, guestRecord?.rsvpStatus),
+      canAccessSocial: canViewCelebration(false, guestRecord?.rsvpStatus),
       myRsvpStatus: (guestRecord?.rsvpStatus || "pending") as
         | "pending"
         | "yes"
         | "no"
         | "maybe",
       myInviteToken: guestRecord?.inviteToken,
-      updatesCount: w.updates.length,
+      updatesCount: canViewCelebration(false, guestRecord?.rsvpStatus) ? w.updates.length : 0,
     };
   });
 

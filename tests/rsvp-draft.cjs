@@ -5,7 +5,7 @@ new Function('module','exports',ts.transpileModule(fs.readFileSync('src/lib/rsvp
 const {readRsvpDraft,writeRsvpDraft}=mod.exports;
 const values=new Map();
 global.sessionStorage={getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v)};
-const draft={response:'yes',arrival:'2027-02-01',departure:'2027-02-03',datesLater:false,shareDates:false,savedAt:Date.now()};
+const draft={response:'yes',arrival:'2027-02-01',datesLater:false,shareDates:false,savedAt:Date.now()};
 writeRsvpDraft('event-a',draft);assert.deepEqual(readRsvpDraft('event-a'),draft);assert.equal(readRsvpDraft('event-b'),null);
 writeRsvpDraft('old',{...draft,savedAt:Date.now()-31*60*1000});assert.equal(readRsvpDraft('old'),null);
 values.set('bad','broken');assert.equal(readRsvpDraft('bad'),null);

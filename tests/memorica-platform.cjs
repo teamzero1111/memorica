@@ -83,6 +83,7 @@ function loadTs(file) {
   const {
     getSocialHubData,
     createSocialPost,
+    moderateSocialPost,
     addSocialComment,
     toggleSocialReaction,
     createSharedPhoto,
@@ -241,8 +242,8 @@ function loadTs(file) {
     assert.equal(familyAccess.detailedRole, "close_family");
     assert.equal(familyAccess.canManage, false);
     assert.equal(familyAccess.canAccessFinances, false);
-    assert.equal(familyAccess.canAccessFamily, true);
-    assert.equal(familyAccess.canAccessSocial, true);
+    assert.equal(familyAccess.canAccessFamily, false, "Close Family guests must confirm Yes first");
+    assert.equal(familyAccess.canAccessSocial, false);
 
     // Co-Admin cannot invite another Co-Admin, but CAN invite Close Family
     await assert.rejects(
@@ -393,6 +394,9 @@ function loadTs(file) {
       kind: "wish",
       content: "So excited for Jaipur Haldi & Sangeet! Flying in on Dec 9th!",
     });
+    assert.equal(post.status,"pending");
+    await moderateSocialPost({weddingIdOrSlug:wedding.slug,postId:post.id,actorUserId:owner.id,decision:"approve"});
+    await prisma.guest.create({data:{weddingId:wedding.id,name:closeFamilyUser.name,linkedUserId:closeFamilyUser.id,inviteToken:"family-test-invite",rsvpStatus:"yes",rsvpUpdatedAt:new Date()}});
     await addSocialComment({
       weddingIdOrSlug: wedding.slug,
       postId: post.id,

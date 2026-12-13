@@ -131,7 +131,7 @@ function loadTs(file) {
     assert.equal(membership.membershipStatus, "active");
 
     let access = await getWeddingAccess(wedding.id, first.user.id);
-    assert.equal(access.canViewUpdates, true);
+    assert.equal(access.canViewUpdates, false, "Claiming a link does not unlock updates before Yes RSVP");
     assert.equal(access.guestRecord.id, guestId);
 
     // 2. A different Google account cannot claim or link through the same link.

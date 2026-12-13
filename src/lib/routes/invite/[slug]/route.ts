@@ -81,12 +81,12 @@ export async function GET(
     },
   });
 
-  const publishedUpdatesCount = await prisma.eventUpdate.count({
+  const publishedUpdatesCount = access.canViewUpdates ? await prisma.eventUpdate.count({
     where: {
       weddingId: wedding.id,
       publicationStatus: "published",
     },
-  });
+  }) : 0;
 
   const weddingDto = mapWeddingToDTO(wedding);
   return NextResponse.json({

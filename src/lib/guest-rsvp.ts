@@ -22,16 +22,15 @@ export async function submitSignedInRsvp(userId: string | undefined, slug: strin
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid RSVP.");
   const body = input as Record<string, unknown>;
   if (!["yes", "no", "maybe"].includes(body.rsvpStatus as string)) throw new Error("Choose Yes, No or Maybe.");
-  for (const key of ["inviteToken", "invitationKey", "plannedArrival", "plannedDeparture"]) {
+  for (const key of ["inviteToken", "invitationKey", "plannedArrival"]) {
     if (body[key] != null && typeof body[key] !== "string") throw new Error("Invalid RSVP details.");
   }
   const attending = body.rsvpStatus === "yes";
-  const arrival = attending ? body.plannedArrival as string | null | undefined : null;
-  const departure = attending ? body.plannedDeparture as string | null | undefined : null;
-  if (Boolean(arrival) !== Boolean(departure)) throw new Error("Choose both travel dates, or confirm them later.");
-  for (const value of [arrival, departure]) {
+  const arrival = attending && body.arrivalLater !== true ? body.plannedArrival as string | null | undefined : null;
+  if (attending && !arrival && body.arrivalLater !== true) throw new Error("Choose an arrival date or confirm your arrival date later.");
+  for (const value of [arrival]) {
     if (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value)) {
-      throw new Error("Choose valid arrival and departure dates.");
+      throw new Error("Choose a valid arrival date.");
     }
   }
   return submitGuestRsvp({
@@ -41,7 +40,7 @@ export async function submitSignedInRsvp(userId: string | undefined, slug: strin
     name: user.name, email: user.email, phone: user.whatsappPhone,
     authenticatedUserId: user.id, verifiedContactOnly: true,
     rsvpStatus: body.rsvpStatus as RsvpStatus,
-    plannedArrival: arrival || null, plannedDeparture: departure || null,
-    sharePlannedDates: body.sharePlannedDates === true,
+    plannedArrival: arrival || null, plannedDeparture: null,
+    sharePlannedDates: attending && Boolean(arrival) && body.sharePlannedDates === true,
   });
 }
