@@ -62,7 +62,6 @@ export default function CelebrationSocialHub({
 
   const [ceremonyFilter, setCeremonyFilter] = useState<CeremonyFilter>("all");
   const [composerMode, setComposerMode] = useState<"post" | "announcement">("post");
-  const [postKind, setPostKind] = useState<"moment" | "wish" | "plan">("moment");
   const [postContent, setPostContent] = useState("");
   const [postMediaId, setPostMediaId] = useState<string | null>(null);
   const [postSubEventId, setPostSubEventId] = useState("");
@@ -72,6 +71,7 @@ export default function CelebrationSocialHub({
   const [submitting, setSubmitting] = useState(false);
   const [moderatingId, setModeratingId] = useState<string | null>(null);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState("");
 
   const applyHubData = useCallback((data: HubData) => {
@@ -216,7 +216,7 @@ export default function CelebrationSocialHub({
             ...encodeUserHintHeader(user),
           },
           body: JSON.stringify({
-            kind: postMediaId ? "photo" : postKind,
+            kind: postMediaId ? "photo" : "moment",
             content: postContent,
             mediaAssetId: postMediaId,
             subEventId: postSubEventId || null,
@@ -401,8 +401,10 @@ export default function CelebrationSocialHub({
   return (
     <div className={`mood-${wedding.moodTheme} ${embedded ? "space-y-5" : "mx-auto max-w-4xl px-4 py-6 sm:py-8 space-y-6"}`}>
       {!embedded && (
-        <section className="mood-hero rounded-3xl p-6 sm:p-8 shadow-lg space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <section className="mood-hero relative overflow-hidden rounded-3xl p-6 sm:p-8 shadow-lg space-y-4">
+          <span aria-hidden="true" className="pointer-events-none absolute -right-10 -top-14 h-44 w-44 rounded-full bg-white/10 blur-2xl" />
+          <span aria-hidden="true" className="pointer-events-none absolute -left-8 bottom-0 h-28 w-28 rounded-full bg-amber-300/20 blur-2xl" />
+          <div className="relative flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-amber-200">
               <Sparkles className="h-3.5 w-3.5" />
               Celebration Feed
@@ -412,7 +414,7 @@ export default function CelebrationSocialHub({
             </span>
           </div>
 
-          <div className="space-y-1">
+          <div className="relative space-y-1">
             <h1 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight">
               {wedding.coupleNames || wedding.eventTitle}
             </h1>
@@ -421,7 +423,7 @@ export default function CelebrationSocialHub({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-xs text-white/90">
+          <div className="relative flex flex-wrap items-center gap-4 text-xs text-white/90">
             <span className="inline-flex items-center gap-1.5">
               <Calendar className="h-3.5 w-3.5 text-amber-300" />
               {formatWeddingDateRange(wedding.date, wedding.endDate)}
@@ -432,7 +434,7 @@ export default function CelebrationSocialHub({
             </span>
           </div>
 
-          <div className="flex flex-wrap gap-2 pt-2">
+          <div className="relative flex flex-wrap gap-2 pt-2">
             <Link
               href={`/invite/${wedding.slug}`}
               className="rounded-xl bg-white/15 border border-white/25 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/25"
@@ -514,7 +516,7 @@ export default function CelebrationSocialHub({
 
       <form
         onSubmit={handleCreatePost}
-        className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5 shadow-sm space-y-3"
+        className="rounded-3xl border border-stone-200/80 bg-white p-4 sm:p-5 shadow-[0_2px_16px_rgba(28,25,23,0.05)] space-y-3"
       >
         {canManage && (
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Post type">
@@ -525,7 +527,7 @@ export default function CelebrationSocialHub({
                 composerMode === "post" ? "mood-button" : "bg-stone-100 text-stone-700 hover:bg-stone-200"
               }`}
             >
-              <Send className="h-3.5 w-3.5" /> Share a Post
+              <Send className="h-3.5 w-3.5" /> Share post
             </button>
             <button
               type="button"
@@ -534,51 +536,32 @@ export default function CelebrationSocialHub({
                 composerMode === "announcement" ? "mood-button" : "bg-stone-100 text-stone-700 hover:bg-stone-200"
               }`}
             >
-              <Megaphone className="h-3.5 w-3.5" /> Post an Announcement
+              <Megaphone className="h-3.5 w-3.5" /> Post an announcement
             </button>
           </div>
         )}
 
-        {!isAnnouncementComposer && (
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: "moment", label: "✨ Share a Moment" },
-                { id: "wish", label: "💐 Blessings & Wishes" },
-                { id: "plan", label: "✈️ Coordinate Travel / Outfits" },
-              ] as const
-            ).map((k) => (
-              <button
-                key={k.id}
-                type="button"
-                onClick={() => setPostKind(k.id)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  postKind === k.id
-                    ? "mood-button"
-                    : "bg-stone-100 text-stone-700 hover:bg-stone-200"
-                }`}
-              >
-                {k.label}
-              </button>
-            ))}
+        <div className="flex gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-100 font-serif text-sm font-bold text-rose-800 overflow-hidden">
+            {user?.avatarUrl ? (
+              <img src={user.avatarUrl} alt={user.name} className="h-full w-full object-cover" />
+            ) : (
+              (user?.name || "?").charAt(0).toUpperCase()
+            )}
           </div>
-        )}
-
-        <textarea
-          rows={3}
-          value={postContent}
-          onChange={(e) => setPostContent(e.target.value)}
-          placeholder={
-            isAnnouncementComposer
-              ? "Announce ceremony timings, venue changes, or anything guests should know..."
-              : postKind === "wish"
-              ? "Send your warmest blessings to the couple..."
-              : postKind === "plan"
-              ? "e.g. Landing in Udaipur on Dec 1 at 11 AM — anyone sharing a cab from the airport?"
-              : "Share excitement, outfit teasers, dance practice updates, or memories..."
-          }
-          className="w-full rounded-xl border border-stone-300 bg-white p-3 text-sm focus:border-rose-600 focus:outline-none"
-        />
+          <textarea
+            rows={3}
+            value={postContent}
+            onChange={(e) => setPostContent(e.target.value)}
+            placeholder={
+              isAnnouncementComposer
+                ? "Share an announcement everyone should see — updates, reminders, meetup points..."
+                : "Share a post with everyone here — news, photos, plans..."
+            }
+            aria-label={isAnnouncementComposer ? "Announcement text" : "Post text"}
+            className="w-full flex-1 rounded-2xl border border-stone-200 bg-stone-50 p-3 text-sm transition focus:border-rose-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-100"
+          />
+        </div>
 
         {postMediaId && !isAnnouncementComposer && (
           <div className="relative rounded-xl overflow-hidden border border-stone-200 bg-stone-50">
@@ -599,13 +582,13 @@ export default function CelebrationSocialHub({
 
         {subEvents.length > 0 && (
           <label className="block text-xs font-semibold text-stone-700">
-            Celebration
+            Post to
             <select
               value={postSubEventId}
               onChange={(e) => setPostSubEventId(e.target.value)}
               className="mt-1 w-full min-h-11 rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm sm:max-w-xs"
             >
-              <option value="">Whole celebration</option>
+              <option value="">General</option>
               {subEvents.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -650,10 +633,11 @@ export default function CelebrationSocialHub({
           {!isAnnouncementComposer ? (
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100">
               <ImagePlus className="h-4 w-4 text-rose-700" />
-              {uploadingMedia ? "Uploading..." : "Add Photo"}
+              {uploadingMedia ? "Uploading..." : "Add photo"}
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
+                accept="image/*"
+                capture="environment"
                 disabled={uploadingMedia || submitting}
                 onChange={handlePostPhotoSelect}
                 className="hidden"
@@ -680,10 +664,8 @@ export default function CelebrationSocialHub({
             {submitting
               ? "Posting..."
               : isAnnouncementComposer
-              ? "Publish Announcement"
-              : canManage
-              ? "Post to Celebration"
-              : "Send for Approval"}
+              ? "Publish announcement"
+              : "Share post"}
           </button>
         </div>
         {!canManage && (
@@ -696,8 +678,8 @@ export default function CelebrationSocialHub({
       {subEvents.length > 0 && (
         <div className="flex overflow-x-auto gap-1.5 pb-1 no-scrollbar" role="group" aria-label="Filter feed by celebration">
           {[
-            { id: "all" as CeremonyFilter, label: "All celebrations" },
-            { id: "overall" as CeremonyFilter, label: "Whole celebration" },
+            { id: "all" as CeremonyFilter, label: "All posts" },
+            { id: "overall" as CeremonyFilter, label: "General" },
             ...subEvents.map((s) => ({ id: s.id as CeremonyFilter, label: s.name })),
           ].map((chip) => (
             <button
@@ -724,15 +706,11 @@ export default function CelebrationSocialHub({
             alt="Joyful friends and family celebration photo frames with sparklers and fairy lights"
             className="mx-auto mb-3 h-40 w-auto object-contain mix-blend-multiply"
           />
-          <h3>
-            {ceremonyFilter === "all"
-              ? "Start the celebration conversation"
-              : "Nothing here yet for this celebration"}
-          </h3>
+          <h3>Nothing here yet</h3>
           <p>
             {ceremonyFilter === "all"
-              ? "Be the first to share a wish, photo, or travel plan with fellow guests."
-              : "Posts tagged to this ceremony will appear here."}
+              ? "Be the first to share a post with everyone here."
+              : "Posts tagged here will appear in this view."}
           </p>
         </div>
       ) : (
@@ -740,8 +718,10 @@ export default function CelebrationSocialHub({
           {posts.map((post) => (
             <article
               key={post.id}
-              className={`rounded-2xl border bg-white p-4 sm:p-5 shadow-sm space-y-3 ${
-                post.kind === "announcement" ? "border-rose-300" : "border-stone-200"
+              className={`rounded-3xl border bg-white p-4 sm:p-5 space-y-3 shadow-[0_2px_16px_rgba(28,25,23,0.05)] transition-shadow duration-200 hover:shadow-[0_8px_28px_rgba(28,25,23,0.09)] ${
+                post.kind === "announcement"
+                  ? "border-rose-200 border-l-4 border-l-rose-600 bg-gradient-to-b from-rose-50/50 to-white"
+                  : "border-stone-200/80"
               }`}
             >
               <div className="flex items-start justify-between gap-3">
@@ -762,13 +742,9 @@ export default function CelebrationSocialHub({
                       <span className="text-sm font-bold text-stone-900">
                         {post.authorName}
                       </span>
-                      {post.kind === "announcement" ? (
+                      {post.kind === "announcement" && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-rose-700 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
-                          <Megaphone className="h-3 w-3" /> Host announcement
-                        </span>
-                      ) : (
-                        <span className="mood-badge rounded-full px-2 py-0.5 text-[10px] font-bold uppercase">
-                          {post.kind}
+                          <Megaphone className="h-3 w-3" /> Announcement
                         </span>
                       )}
                       {post.subEventName && (
@@ -832,7 +808,7 @@ export default function CelebrationSocialHub({
                       type="button"
                       aria-pressed={active}
                       onClick={() => handleReact(post.id, r.id)}
-                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      className={`inline-flex min-h-11 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
                         active
                           ? "border-rose-400 bg-rose-50 text-rose-900"
                           : "border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100"
@@ -843,53 +819,113 @@ export default function CelebrationSocialHub({
                     </button>
                   );
                 })}
-                <span className="ml-auto inline-flex items-center gap-1 text-xs text-stone-500">
-                  <MessageCircle className="h-3.5 w-3.5" />
-                  {post.comments.length}
-                </span>
-              </div>
-
-              {post.comments.length > 0 && (
-                <div className="space-y-2 rounded-xl bg-stone-50 p-3">
-                  {post.comments.map((c) => (
-                    <div key={c.id} className="text-xs leading-relaxed">
-                      <span className="font-bold text-stone-900">
-                        {c.authorName}:{" "}
-                      </span>
-                      <span className="text-stone-700">{c.content}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Write a comment..."
-                  aria-label="Write a comment"
-                  value={commentDrafts[post.id] || ""}
-                  onChange={(e) =>
-                    setCommentDrafts((prev) => ({
-                      ...prev,
-                      [post.id]: e.target.value,
-                    }))
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      void handleComment(post.id);
-                    }
-                  }}
-                  className="flex-1 min-h-11 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs focus:border-rose-600 focus:bg-white focus:outline-none"
-                />
                 <button
                   type="button"
-                  onClick={() => handleComment(post.id)}
-                  className="rounded-xl bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800"
+                  aria-expanded={Boolean(expandedComments[post.id])}
+                  aria-label={`${post.comments.length} comments — ${expandedComments[post.id] ? "hide" : "show"} comments`}
+                  onClick={() =>
+                    setExpandedComments((prev) => ({
+                      ...prev,
+                      [post.id]: !prev[post.id],
+                    }))
+                  }
+                  className={`ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                    expandedComments[post.id]
+                      ? "border-stone-900 bg-stone-900 text-white"
+                      : "border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100"
+                  }`}
                 >
-                  Comment
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span className="tabular-nums">{post.comments.length}</span>
+                  {expandedComments[post.id] ? "Hide" : "Comments"}
                 </button>
               </div>
+
+              {expandedComments[post.id] && (
+                <div className="space-y-3 border-t border-dashed border-stone-200 pt-3">
+                  {post.comments.length === 0 ? (
+                    <p className="text-xs text-stone-400">
+                      No comments yet — be the first to say something.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5 relative">
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-[15px] top-2 bottom-2 w-px bg-stone-200"
+                      />
+                      {post.comments.map((c) => (
+                        <div key={c.id} className="relative flex gap-2.5">
+                          <span className="z-[1] flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-100 font-serif text-[11px] font-bold text-rose-800 overflow-hidden ring-2 ring-white">
+                            {c.authorAvatarUrl ? (
+                              <img
+                                src={c.authorAvatarUrl}
+                                alt={c.authorName}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              c.authorName.charAt(0).toUpperCase()
+                            )}
+                          </span>
+                          <div className="min-w-0 flex-1 rounded-2xl rounded-tl-md bg-stone-50 border border-stone-100 px-3 py-2">
+                            <div className="flex flex-wrap items-baseline gap-x-2">
+                              <span className="text-xs font-bold text-stone-900">
+                                {c.authorName}
+                              </span>
+                              <span className="text-[10px] text-stone-400">
+                                {new Date(c.createdAt).toLocaleString("en-IN", {
+                                  day: "numeric",
+                                  month: "short",
+                                  hour: "numeric",
+                                  minute: "2-digit",
+                                })}
+                              </span>
+                            </div>
+                            <p className="text-xs text-stone-700 leading-relaxed whitespace-pre-line">
+                              {c.content}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-100 font-serif text-[11px] font-bold text-rose-800 overflow-hidden">
+                      {user?.avatarUrl ? (
+                        <img src={user.avatarUrl} alt={user.name} className="h-full w-full object-cover" />
+                      ) : (
+                        (user?.name || "?").charAt(0).toUpperCase()
+                      )}
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="Write a comment..."
+                      aria-label="Write a comment"
+                      value={commentDrafts[post.id] || ""}
+                      onChange={(e) =>
+                        setCommentDrafts((prev) => ({
+                          ...prev,
+                          [post.id]: e.target.value,
+                        }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleComment(post.id);
+                        }
+                      }}
+                      className="flex-1 min-h-11 rounded-full border border-stone-200 bg-stone-50 px-4 py-2 text-sm transition focus:border-rose-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleComment(post.id)}
+                      className="min-h-11 shrink-0 rounded-full bg-stone-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-stone-800 active:scale-95"
+                    >
+                      Comment
+                    </button>
+                  </div>
+                </div>
+              )}
             </article>
           ))}
         </div>
