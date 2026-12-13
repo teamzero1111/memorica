@@ -11,7 +11,7 @@ export default async function ContactTestPage({ params }: { params: { id: string
   if (!access) return <section className="mx-auto max-w-lg space-y-4 px-5 py-12">
     <h1 className="font-serif text-3xl font-bold">Private iPhone test</h1>
     <p>Open Memorica and sign in with this event’s owner account, then return to this link.</p>
-    <Link href="/" className="btn-primary inline-flex min-h-[44px] items-center">Open Memorica</Link>
+    <Link href="/" className="inline-flex min-h-[44px] items-center rounded-2xl bg-emerald-700 px-4 py-3 font-semibold text-white">Open Memorica</Link>
   </section>;
   return <WhatsAppContactTest eventId={access.wedding.id} title={access.wedding.eventTitle} />;
 }
