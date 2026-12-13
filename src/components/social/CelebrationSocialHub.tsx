@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Calendar,
+  Camera,
   Check,
   Clock3,
   ImagePlus,
@@ -631,18 +632,31 @@ export default function CelebrationSocialHub({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           {!isAnnouncementComposer ? (
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100">
-              <ImagePlus className="h-4 w-4 text-rose-700" />
-              {uploadingMedia ? "Uploading..." : "Add photo"}
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                disabled={uploadingMedia || submitting}
-                onChange={handlePostPhotoSelect}
-                className="hidden"
-              />
-            </label>
+            <div className="flex flex-wrap gap-2">
+              <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 active:scale-95">
+                <Camera className="h-4 w-4 text-rose-700" />
+                {uploadingMedia ? "Uploading..." : "Take photo"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  disabled={uploadingMedia || submitting}
+                  onChange={handlePostPhotoSelect}
+                  className="hidden"
+                />
+              </label>
+              <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 active:scale-95">
+                <ImagePlus className="h-4 w-4 text-rose-700" />
+                {uploadingMedia ? "Uploading..." : "Upload photo"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingMedia || submitting}
+                  onChange={handlePostPhotoSelect}
+                  className="hidden"
+                />
+              </label>
+            </div>
           ) : (
             <span />
           )}
