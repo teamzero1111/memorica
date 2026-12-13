@@ -71,6 +71,7 @@ export default function CelebrationSocialHub({
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [moderatingId, setModeratingId] = useState<string | null>(null);
+  const [approvalOpen, setApprovalOpen] = useState(false);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState("");
@@ -124,6 +125,15 @@ export default function CelebrationSocialHub({
   useEffect(() => {
     onPendingCountChange?.(pendingPosts.length);
   }, [pendingPosts.length, onPendingCountChange]);
+
+  useEffect(() => {
+    if (!approvalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setApprovalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [approvalOpen]);
 
   async function uploadImage(file: File): Promise<string> {
     if (!wedding) throw new Error("Event not loaded.");
@@ -461,58 +471,146 @@ export default function CelebrationSocialHub({
       )}
 
       {canManage && pendingPosts.length > 0 && (
-        <section aria-label="Posts awaiting approval" className="rounded-2xl border-2 border-amber-300 bg-amber-50/70 p-4 sm:p-5 space-y-3">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-stone-900">
-            <Clock3 className="h-4 w-4 text-amber-700" />
-            Awaiting your approval ({pendingPosts.length})
-          </h2>
-          <p className="text-xs text-stone-600">
-            Guest posts appear in the feed only after you approve them. Rejected posts stay hidden.
-          </p>
-          <div className="space-y-3">
-            {pendingPosts.map((post) => (
-              <article key={post.id} className="rounded-xl border border-stone-200 bg-white p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-stone-900">{post.authorName}</span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-900">
-                    <Clock3 className="h-3 w-3" /> Pending
-                  </span>
-                </div>
-                {post.subEventName && (
-                  <span className="inline-block rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
-                    {post.subEventName}
-                  </span>
-                )}
-                <p className="text-sm text-stone-800 whitespace-pre-line leading-relaxed">{post.content}</p>
-                {post.mediaAssetId && (
-                  <img
-                    src={`/api/media/${post.mediaAssetId}`}
-                    alt="Guest celebration photo awaiting approval"
-                    className="max-h-56 w-full rounded-xl object-contain bg-stone-50 border border-stone-100"
-                  />
-                )}
-                <div className="flex gap-2 pt-1">
-                  <button
-                    type="button"
-                    disabled={moderatingId === post.id}
-                    onClick={() => handleModerate(post.id, "approve")}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-40"
-                  >
-                    <Check className="h-3.5 w-3.5" /> Approve
-                  </button>
-                  <button
-                    type="button"
-                    disabled={moderatingId === post.id}
-                    onClick={() => handleModerate(post.id, "reject")}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-40"
-                  >
-                    <X className="h-3.5 w-3.5" /> Reject
-                  </button>
-                </div>
-              </article>
-            ))}
+        <button
+          type="button"
+          onClick={() => setApprovalOpen(true)}
+          className="flex w-full items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-left shadow-sm transition hover:bg-amber-100/70 active:scale-[0.99]"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+            <Clock3 className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold text-stone-900">
+              {pendingPosts.length} post{pendingPosts.length === 1 ? "" : "s"} awaiting approval
+            </span>
+            <span className="block text-xs text-stone-600">
+              Guest posts stay hidden until you approve them.
+            </span>
+          </span>
+          <span className="shrink-0 rounded-full bg-amber-600 px-3.5 py-2 text-xs font-bold text-white">
+            Review
+          </span>
+        </button>
+      )}
+
+      {approvalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Posts awaiting approval"
+          className="sheet-overlay fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-950/40 sm:p-4 backdrop-blur-sm"
+          onClick={() => setApprovalOpen(false)}
+        >
+          <div
+            className="sheet-panel relative w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 shadow-2xl border border-amber-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1 pr-2">
+                <h2 className="flex items-center gap-2 font-serif text-lg font-bold text-stone-900">
+                  <Clock3 className="h-5 w-5 text-amber-700" />
+                  Posts awaiting approval
+                  {pendingPosts.length > 0 && (
+                    <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                      {pendingPosts.length}
+                    </span>
+                  )}
+                </h2>
+                <p className="text-xs text-stone-500 leading-relaxed">
+                  Guest posts appear in the feed only after you approve them. Rejected posts stay hidden.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setApprovalOpen(false)}
+                className="shrink-0 rounded-full bg-stone-100 p-2 text-stone-500 transition hover:bg-stone-200 hover:text-stone-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {pendingPosts.length === 0 ? (
+              <div className="py-8 text-center space-y-3">
+                <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+                  <Sparkles className="h-6 w-6" />
+                </span>
+                <p className="font-serif text-lg font-bold text-stone-900">All caught up!</p>
+                <p className="text-sm text-stone-500">No posts are waiting for your approval.</p>
+                <button
+                  type="button"
+                  onClick={() => setApprovalOpen(false)}
+                  className="mood-button inline-flex min-h-11 items-center rounded-xl px-5 py-2.5 text-xs font-semibold shadow-sm"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {pendingPosts.map((post) => (
+                  <article key={post.id} className="rounded-2xl border border-stone-200 bg-white p-4 space-y-2.5 shadow-sm">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-100 font-serif text-xs font-bold text-rose-800 overflow-hidden">
+                        {post.authorAvatarUrl ? (
+                          <img src={post.authorAvatarUrl} alt={post.authorName} className="h-full w-full object-cover" />
+                        ) : (
+                          post.authorName.charAt(0).toUpperCase()
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-bold text-stone-900">{post.authorName}</span>
+                          {post.subEventName && (
+                            <span className="rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
+                              {post.subEventName}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-stone-400">
+                          {new Date(post.createdAt).toLocaleString("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })}
+                        </div>
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-900">
+                        <Clock3 className="h-3 w-3" /> Pending
+                      </span>
+                    </div>
+                    <p className="text-sm text-stone-800 whitespace-pre-line leading-relaxed">{post.content}</p>
+                    {post.mediaAssetId && (
+                      <img
+                        src={`/api/media/${post.mediaAssetId}`}
+                        alt="Guest photo awaiting approval"
+                        className="max-h-64 w-full rounded-xl object-contain bg-stone-50 border border-stone-100"
+                      />
+                    )}
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={moderatingId === post.id}
+                        onClick={() => handleModerate(post.id, "approve")}
+                        className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800 active:scale-95 disabled:opacity-40"
+                      >
+                        <Check className="h-3.5 w-3.5" /> Approve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={moderatingId === post.id}
+                        onClick={() => handleModerate(post.id, "reject")}
+                        className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 active:scale-95 disabled:opacity-40"
+                      >
+                        <X className="h-3.5 w-3.5" /> Reject
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </div>
-        </section>
+        </div>
       )}
 
       <form
