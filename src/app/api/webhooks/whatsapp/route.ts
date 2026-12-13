@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { applyDeliveryReports, deliveryReportingConfig, sameToken, validDeliverySignature } from "@/lib/whatsapp-delivery";
+import { receiveContactTestMessages } from "@/lib/whatsapp-contact-test";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,7 +41,10 @@ export async function POST(req: NextRequest) {
   let payload: unknown;
   try { payload = JSON.parse(raw.toString("utf8")); }
   catch { return NextResponse.json({error:"Invalid notification JSON."},{status:400,headers}); }
-  try { await applyDeliveryReports(payload); }
+  try {
+    await applyDeliveryReports(payload);
+    await receiveContactTestMessages(payload);
+  }
   catch { return NextResponse.json({error:"Delivery reporting is temporarily unavailable."},{status:503,headers}); }
   return NextResponse.json({received:true},{headers});
 }

@@ -38,6 +38,7 @@ model User {
   familyPollsCreated  FamilyPoll[]
   familyPollVotes     FamilyPollVote[]
   familyTasksCreated  FamilyTask[]
+  contactTests        WhatsAppContactTest[]
 }
 
 model Session {
@@ -94,6 +95,7 @@ model Wedding {
   budgetItems    BudgetItem[]
   vendorBookings VendorBooking[]
   analytics      AnalyticsEvent[]
+  contactTests   WhatsAppContactTest[]
 
   @@index([ownerUserId])
 }
@@ -239,6 +241,48 @@ model WhatsAppUpdateNotification {
 
   @@unique([updateId, guestId])
   @@index([messageId])
+}
+
+// Limited iPhone pilot: review-only staging; never creates guests or sends invites.
+model WhatsAppContactTest {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weddingId          String
+  wedding            Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  codeHash           String   @unique
+  senderHash         String   @unique
+  phoneNumberId      String
+  createdAt          DateTime @default(now())
+  expiresAt          DateTime
+  linkedAt           DateTime?
+  receipts           WhatsAppContactTestReceipt[]
+  contacts           WhatsAppContactTestContact[]
+
+  @@index([expiresAt])
+}
+
+model WhatsAppContactTestReceipt {
+  id        String   @id @default(cuid())
+  testId    String
+  test      WhatsAppContactTest @relation(fields: [testId], references: [id], onDelete: Cascade)
+  messageId String   @unique
+  kind      String
+  skipped   Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([testId])
+}
+
+model WhatsAppContactTestContact {
+  id        String   @id @default(cuid())
+  testId    String
+  test      WhatsAppContactTest @relation(fields: [testId], references: [id], onDelete: Cascade)
+  name      String
+  phone     String
+  createdAt DateTime @default(now())
+
+  @@unique([testId, phone])
 }
 
 model EventRoleInvite {
