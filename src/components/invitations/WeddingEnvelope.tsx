@@ -81,10 +81,10 @@ export function InvitationUpdatesPrompt({ signedIn = false, canViewUpdates = fal
     <span className={styles.updatesIcon}><Heart size={20}/></span>
     <p className={styles.eyebrow}>THE CELEBRATION CONTINUES</p>
     <h2>Stay close to every little moment.</h2>
-    <p>{signedIn && !canViewUpdates ? "You’re signed in. Use your personal invitation or contact the hosts to access private wedding updates." : "For more details and updates on this invitation, sign in to Memorica."}</p>
+    <p>{signedIn && !canViewUpdates ? "You’re signed in. Use your personal invitation link or contact the hosts to open the private celebration feed." : "Announcements, guest moments and photos live in one celebration feed. Sign in to Memorica to open it."}</p>
     {signedIn && canViewUpdates && updatesUrl
-      ? <a className={styles.signIn} href={updatesUrl}>View wedding updates <ArrowRight size={16}/></a>
-      : !signedIn && <button type="button" className={styles.signIn} onClick={onSignIn}>Sign in for details & updates <ArrowRight size={16}/></button>}
+      ? <a className={styles.signIn} href={updatesUrl}>Open the celebration feed <ArrowRight size={16}/></a>
+      : !signedIn && <button type="button" className={styles.signIn} onClick={onSignIn}>Sign in for the celebration feed <ArrowRight size={16}/></button>}
     <small>The invitation is always yours to view. No sign-in needed.</small>
   </section>;
 }

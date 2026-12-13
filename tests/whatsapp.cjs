@@ -11,7 +11,7 @@ function load(file) {
   new Function('require','module','exports',code)(name=>name.startsWith('.')?load(path.resolve(path.dirname(filename),name+'.ts')):localRequire(name),module,module.exports);
   return module.exports;
 }
-const {whatsappConfig,whatsappHostAuthorized,invitationPayload,sendWhatsAppInvitation,sendWhatsAppSample} = load('src/lib/whatsapp.ts');
+const {whatsappConfig,whatsappHostAuthorized,invitationPayload,sendWhatsAppInvitation,sendWhatsAppSample,updateNotificationPayload,sendWhatsAppUpdateNotification} = load('src/lib/whatsapp.ts');
 (async()=>{
   for(const key of Object.keys(process.env)) if(key.startsWith('WHATSAPP_') || key==='MEMORICA_PUBLIC_URL') delete process.env[key];
   assert(whatsappConfig().missing.includes('Meta access token'));
@@ -59,6 +59,31 @@ const {whatsappConfig,whatsappHostAuthorized,invitationPayload,sendWhatsAppInvit
     assert(whatsappConfig().missing.includes('public HTTPS Memorica address'));
     await assert.rejects(sendWhatsAppInvitation(input,async()=>{throw new Error('must not reach transport');}),/setup is incomplete/);
   }
+  // Update broadcast templates: gated until WHATSAPP_UPDATE_TEMPLATE is assigned.
+  process.env.MEMORICA_PUBLIC_URL='https://memorica.example';
+  delete process.env.WHATSAPP_UPDATE_TEMPLATE;
+  assert.equal(whatsappConfig().updateTemplateValid,false);
+  assert.deepEqual(whatsappConfig().missing,[]);
+  await assert.rejects(sendWhatsAppUpdateNotification({phone:'+919876543210',name:'Test Guest',title:'Mehndi',updateText:'Haldi starts at 9 AM',url:'https://memorica.example/events/test/social'},async()=>{throw new Error('must not reach transport');}),/not configured yet/);
+  process.env.WHATSAPP_UPDATE_TEMPLATE='memorica_event_update';
+  assert.equal(whatsappConfig().updateTemplateValid,true);
+  const updateInput = {phone:'+919876543210',name:'Test\nGuest',title:'Mehndi & Sangeet',updateText:'Haldi   now starts\n at  9 AM sharp, please reach the venue early!',url:'https://memorica.example/events/test/social'};
+  const updatePayload = updateNotificationPayload(updateInput);
+  assert.equal(updatePayload.to,'919876543210');
+  assert.equal(updatePayload.template.name,'memorica_event_update');
+  assert.equal(updateNotificationPayload({...updateInput,attemptToken:'b'.repeat(64)}).biz_opaque_callback_data,'b'.repeat(64));
+  assert.deepEqual(updatePayload.template.components[0].parameters.map(p=>p.text),['Test Guest','Mehndi & Sangeet','Haldi now starts at 9 AM sharp, please reach the venue early','https://memorica.example/events/test/social']);
+  assert(updatePayload.template.components[0].parameters[2].text.length<=60);
+  assert.throws(()=>updateNotificationPayload({...updateInput,phone:'123'}));
+  let updateCalls=0;
+  const updateId = await sendWhatsAppUpdateNotification(updateInput,async(url,options)=>{
+    updateCalls++;assert.equal(url,'https://graph.facebook.com/v25.0/123456/messages');
+    assert.deepEqual(JSON.parse(options.body),updatePayload);
+    return new Response(JSON.stringify({messages:[{id:'wamid.update'}]}),{status:200});
+  });
+  assert.equal(updateId,'wamid.update');assert.equal(updateCalls,1);
+  delete process.env.WHATSAPP_UPDATE_TEMPLATE;
+
   process.env.NODE_ENV='development';
   process.env.WHATSAPP_TEST_RECIPIENTS='+919876543210';
   let sampleCalls=0;
@@ -73,4 +98,5 @@ const {whatsappConfig,whatsappHostAuthorized,invitationPayload,sendWhatsAppInvit
   await assert.rejects(sendWhatsAppSample('+919876543210'),/configured local test recipient/);
   console.log('PASS: local sample works without public URL or invitation template; unlisted recipients and production sends blocked.');
   console.log('PASS: configuration gates, phone validation, selected invitation payload, provider request, error redaction, ambiguous-send handling. No messages sent.');
+  console.log('PASS: update broadcast template gating, four-parameter payload, 60-char update truncation, provider request. No messages sent.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

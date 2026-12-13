@@ -15,6 +15,7 @@ import {
   mapWeddingToDTO,
   normalizePhone,
   phonesMatch,
+  saveUserWhatsAppNumber,
   trackAnalyticsEvent,
 } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
@@ -196,11 +197,12 @@ export async function PATCH(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { name, phone, onboardingCompleted, profilePhoto } = body as {
+    const { name, phone, onboardingCompleted, profilePhoto, whatsappPhone } = body as {
       profilePhoto?: string | null;
       name?: string;
       phone?: string;
       onboardingCompleted?: boolean;
+      whatsappPhone?: string;
     };
 
     const existing = await prisma.user.findUnique({
@@ -208,6 +210,12 @@ export async function PATCH(req: NextRequest) {
     });
     if (!existing) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    if (whatsappPhone !== undefined) {
+      await saveUserWhatsAppNumber(existing.id, whatsappPhone);
+      const summary = await buildUserDashboardSummary(existing.id);
+      return NextResponse.json(summary);
     }
 
     if (phone && !validPhone(phone)) throw new Error("Enter a valid phone number with its country code.");

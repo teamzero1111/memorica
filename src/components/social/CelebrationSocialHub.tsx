@@ -3,118 +3,132 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Bell,
   Calendar,
-  Camera,
-  Heart,
-  HeartHandshake,
+  Check,
+  Clock3,
   ImagePlus,
   Lock,
   MapPin,
+  Megaphone,
   MessageCircle,
   Send,
   Sparkles,
   Trash2,
-  Users,
+  X,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { SOCIAL_REACTIONS, formatCountdownLabel } from "@/lib/format";
 import {
-  PHOTO_ALBUMS,
-  SOCIAL_REACTIONS,
-  formatCountdownLabel,
-  formatShortDate,
-  guestGroupLabel,
-} from "@/lib/format";
-import {
-  PlannedGuestAttendanceDTO,
-  SharedPhotoDTO,
   SocialPostDTO,
   WeddingDTO,
   encodeUserHintHeader,
   formatWeddingDateRange,
 } from "@/lib/types";
 
-type SocialTab = "moments" | "whos_coming" | "photos";
+interface HubData {
+  wedding: WeddingDTO;
+  canManage: boolean;
+  posts: SocialPostDTO[];
+  pendingPosts?: SocialPostDTO[];
+  subEvents?: { id: string; name: string }[];
+  broadcast?: { templateConfigured: boolean; recipientCount: number } | null;
+  pendingSubmission?: boolean;
+}
+
+type CeremonyFilter = "all" | "overall" | string;
 
 export default function CelebrationSocialHub({
   slugOrId,
   embedded = false,
+  onPendingCountChange,
 }: {
   slugOrId: string;
   embedded?: boolean;
+  onPendingCountChange?: (count: number) => void;
 }) {
   const { user, openAuthModal } = useAuth();
   const [wedding, setWedding] = useState<WeddingDTO | null>(null);
   const [canManage, setCanManage] = useState(false);
-  const [canAccessFamily, setCanAccessFamily] = useState(false);
   const [posts, setPosts] = useState<SocialPostDTO[]>([]);
-  const [attendees, setAttendees] = useState<PlannedGuestAttendanceDTO[]>([]);
-  const [photos, setPhotos] = useState<SharedPhotoDTO[]>([]);
-  const [stats, setStats] = useState({
-    confirmedCount: 0,
-    confirmedHeadcount: 0,
-    maybeCount: 0,
-    sharedDatesCount: 0,
-  });
+  const [pendingPosts, setPendingPosts] = useState<SocialPostDTO[]>([]);
+  const [subEvents, setSubEvents] = useState<{ id: string; name: string }[]>([]);
+  const [broadcast, setBroadcast] = useState<{
+    templateConfigured: boolean;
+    recipientCount: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [tab, setTab] = useState<SocialTab>("moments");
+  const [ceremonyFilter, setCeremonyFilter] = useState<CeremonyFilter>("all");
+  const [composerMode, setComposerMode] = useState<"post" | "announcement">("post");
   const [postKind, setPostKind] = useState<"moment" | "wish" | "plan">("moment");
   const [postContent, setPostContent] = useState("");
   const [postMediaId, setPostMediaId] = useState<string | null>(null);
+  const [postSubEventId, setPostSubEventId] = useState("");
+  const [announcePinned, setAnnouncePinned] = useState(false);
+  const [notifyWhatsApp, setNotifyWhatsApp] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [moderatingId, setModeratingId] = useState<string | null>(null);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
-
-  // Photo album state
-  const [selectedAlbum, setSelectedAlbum] = useState<string>("All Memories");
-  const [uploadAlbum, setUploadAlbum] = useState<string>("All Memories");
-  const [photoCaption, setPhotoCaption] = useState("");
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [notice, setNotice] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setErrorCode(null);
-    setErrorMessage(null);
-    try {
-      const res = await fetch(`/api/weddings/${slugOrId}/social`, {
-        cache: "no-store",
-        credentials: "same-origin",
-        headers: { ...encodeUserHintHeader(user) },
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorCode(data.code || (res.status === 401 ? "AUTH_REQUIRED" : "ERROR"));
-        setErrorMessage(data.error || "Unable to open celebration social page.");
-        return;
+  const applyHubData = useCallback((data: HubData) => {
+    setWedding(data.wedding);
+    setCanManage(Boolean(data.canManage));
+    setPosts(data.posts || []);
+    setPendingPosts(data.pendingPosts || []);
+    setSubEvents(data.subEvents || []);
+    setBroadcast(data.broadcast || null);
+  }, []);
+
+  const load = useCallback(
+    async (filter: CeremonyFilter = ceremonyFilter) => {
+      setLoading(true);
+      setErrorCode(null);
+      setErrorMessage(null);
+      try {
+        const query =
+          filter === "all"
+            ? ""
+            : `?subEventId=${encodeURIComponent(filter === "overall" ? "overall" : filter)}`;
+        const res = await fetch(`/api/weddings/${slugOrId}/social${query}`, {
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: { ...encodeUserHintHeader(user) },
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setErrorCode(data.code || (res.status === 401 ? "AUTH_REQUIRED" : "ERROR"));
+          setErrorMessage(data.error || "Unable to open celebration feed.");
+          return;
+        }
+        applyHubData(data);
+      } catch {
+        setErrorCode("ERROR");
+        setErrorMessage("Failed to load celebration feed.");
+      } finally {
+        setLoading(false);
       }
-      setWedding(data.wedding);
-      setCanManage(Boolean(data.canManage));
-      setCanAccessFamily(Boolean(data.canAccessFamily));
-      setPosts(data.posts || []);
-      setAttendees(data.attendees || []);
-      setPhotos(data.photos || []);
-      if (data.stats) setStats(data.stats);
-    } catch {
-      setErrorCode("ERROR");
-      setErrorMessage("Failed to load celebration social page.");
-    } finally {
-      setLoading(false);
-    }
-  }, [slugOrId, user]);
+    },
+    [slugOrId, user, applyHubData, ceremonyFilter]
+  );
 
   useEffect(() => {
-    load();
-  }, [load]);
+    load("all");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slugOrId, user?.id]);
 
-  async function uploadImage(file: File, scope: "social" | "photo"): Promise<string> {
+  useEffect(() => {
+    onPendingCountChange?.(pendingPosts.length);
+  }, [pendingPosts.length, onPendingCountChange]);
+
+  async function uploadImage(file: File): Promise<string> {
     if (!wedding) throw new Error("Event not loaded.");
     const form = new FormData();
     form.append("file", file);
-    const res = await fetch(`/api/weddings/${wedding.id}/media?scope=${scope}`, {
+    const res = await fetch(`/api/weddings/${wedding.id}/media?scope=social`, {
       method: "POST",
       credentials: "same-origin",
       headers: { ...encodeUserHintHeader(user) },
@@ -137,7 +151,7 @@ export default function CelebrationSocialHub({
     setUploadingMedia(true);
     setNotice("");
     try {
-      const id = await uploadImage(file, "social");
+      const id = await uploadImage(file);
       setPostMediaId(id);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not upload photo.");
@@ -148,29 +162,79 @@ export default function CelebrationSocialHub({
 
   async function handleCreatePost(e: React.FormEvent) {
     e.preventDefault();
-    if (!wedding || submitting || (!postContent.trim() && !postMediaId)) return;
+    if (!wedding || submitting) return;
+    const isAnnouncement = canManage && composerMode === "announcement";
+    if (!postContent.trim() && (isAnnouncement || !postMediaId)) return;
     setSubmitting(true);
     setNotice("");
     try {
-      const res = await fetch(`/api/weddings/${wedding.id}/social`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          ...encodeUserHintHeader(user),
-        },
-        body: JSON.stringify({
-          kind: postMediaId ? "photo" : postKind,
-          content: postContent,
-          mediaAssetId: postMediaId,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not share moment.");
-      setPosts(data.posts || []);
-      setPostContent("");
-      setPostMediaId(null);
-      setNotice("Moment posted to the celebration wall!");
+      if (isAnnouncement) {
+        const res = await fetch(`/api/weddings/${wedding.id}/updates`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            ...encodeUserHintHeader(user),
+          },
+          body: JSON.stringify({
+            textContent: postContent,
+            subEventId: postSubEventId || null,
+            isPinned: announcePinned,
+            notifyWhatsApp,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Could not publish announcement.");
+        setPostContent("");
+        setAnnouncePinned(false);
+        setNotifyWhatsApp(false);
+        const b = data.broadcast as
+          | { status: string; attempted?: number; accepted?: number; reason?: string }
+          | undefined;
+        if (b?.status === "sent") {
+          setNotice(
+            `Announcement posted to the feed. WhatsApp update sent to ${b.accepted ?? 0} of ${b.attempted ?? 0} guests.`
+          );
+        } else if (b?.status === "skipped" && b.reason === "template_not_configured") {
+          setNotice(
+            "Announcement posted to the feed. WhatsApp alerts aren't configured yet, so no messages were sent."
+          );
+        } else if (b?.status === "skipped" && b.reason === "no_recipients") {
+          setNotice(
+            "Announcement posted to the feed. No invited guests have a WhatsApp number on file yet."
+          );
+        } else {
+          setNotice("Announcement posted to the celebration feed!");
+        }
+        await load(ceremonyFilter);
+      } else {
+        const res = await fetch(`/api/weddings/${wedding.id}/social`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            ...encodeUserHintHeader(user),
+          },
+          body: JSON.stringify({
+            kind: postMediaId ? "photo" : postKind,
+            content: postContent,
+            mediaAssetId: postMediaId,
+            subEventId: postSubEventId || null,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as HubData & { error?: string };
+        if (!res.ok) throw new Error(data.error || "Could not share moment.");
+        applyHubData(data);
+        setPostContent("");
+        setPostMediaId(null);
+        if (data.pendingSubmission) {
+          setNotice(
+            "Thank you! Your post was sent to the host and will appear here once approved."
+          );
+        } else {
+          setNotice("Posted to the celebration wall!");
+        }
+      }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Failed to publish post.");
     } finally {
@@ -191,7 +255,7 @@ export default function CelebrationSocialHub({
     });
     if (res.ok) {
       const data = await res.json();
-      setPosts(data.posts || []);
+      applyHubData(data);
     }
   }
 
@@ -210,7 +274,7 @@ export default function CelebrationSocialHub({
     });
     if (res.ok) {
       const data = await res.json();
-      setPosts(data.posts || []);
+      applyHubData(data);
       setCommentDrafts((prev) => ({ ...prev, [postId]: "" }));
     }
   }
@@ -227,63 +291,49 @@ export default function CelebrationSocialHub({
     );
     if (res.ok) {
       const data = await res.json();
-      setPosts(data.posts || []);
+      applyHubData(data);
     }
   }
 
-  async function handleAlbumPhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file || !wedding) return;
-    setUploadingPhoto(true);
+  async function handleModerate(postId: string, decision: "approve" | "reject") {
+    if (!wedding || moderatingId) return;
+    setModeratingId(postId);
     setNotice("");
     try {
-      const assetId = await uploadImage(file, "photo");
-      const res = await fetch(`/api/weddings/${wedding.id}/photos`, {
+      const res = await fetch(`/api/weddings/${wedding.id}/social`, {
         method: "POST",
         credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
           ...encodeUserHintHeader(user),
         },
-        body: JSON.stringify({
-          assetId,
-          albumName: uploadAlbum,
-          caption: photoCaption || undefined,
-        }),
+        body: JSON.stringify({ action: "moderate", postId, decision }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not add photo.");
-      setPhotos((prev) => [data.photo, ...prev]);
-      setPhotoCaption("");
-      setNotice("Photo added to the shared celebration album!");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not update this post.");
+      applyHubData(data);
+      setNotice(
+        decision === "approve"
+          ? "Post approved and now visible in the feed."
+          : "Post rejected and hidden from the feed."
+      );
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not upload photo.");
+      setNotice(err instanceof Error ? err.message : "Could not update this post.");
     } finally {
-      setUploadingPhoto(false);
+      setModeratingId(null);
     }
   }
 
-  async function handleDeletePhoto(photoId: string) {
-    if (!wedding) return;
-    const res = await fetch(
-      `/api/weddings/${wedding.id}/photos?photoId=${encodeURIComponent(photoId)}`,
-      {
-        method: "DELETE",
-        credentials: "same-origin",
-        headers: { ...encodeUserHintHeader(user) },
-      }
-    );
-    if (res.ok) {
-      setPhotos((prev) => prev.filter((p) => p.id !== photoId));
-    }
+  function selectCeremonyFilter(next: CeremonyFilter) {
+    setCeremonyFilter(next);
+    void load(next);
   }
 
-  if (loading) {
+  if (loading && !wedding) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-12 text-center space-y-3">
         <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-rose-200 border-t-rose-700" />
-        <p className="text-sm text-stone-500">Opening celebration page...</p>
+        <p className="text-sm text-stone-500">Opening celebration feed...</p>
       </div>
     );
   }
@@ -298,11 +348,15 @@ export default function CelebrationSocialHub({
           <h1 className="font-serif text-2xl font-bold text-stone-900">
             {errorCode === "AUTH_REQUIRED"
               ? "Sign In to Join the Celebration"
+              : errorCode === "WHATSAPP_NUMBER_REQUIRED"
+              ? "One Quick Step to Join the Feed"
               : "Invited Guests Only"}
           </h1>
           <p className="text-sm text-stone-600 leading-relaxed">
-            {errorMessage ||
-              "Continue with Google to access your invitation, post moments, share photos, and see who is coming."}
+            {errorCode === "WHATSAPP_NUMBER_REQUIRED"
+              ? "Add your WhatsApp number so we can send RSVP confirmations and celebration updates. Use the prompt shown on your screen, then come back to the feed."
+              : errorMessage ||
+                "Continue with Google to access your invitation, post moments, and share photos."}
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-1">
             {errorCode === "AUTH_REQUIRED" && (
@@ -312,12 +366,21 @@ export default function CelebrationSocialHub({
                   openAuthModal({
                     title: "Verify Your Invitation",
                     subtitle:
-                      "Sign in with the email or mobile number you were invited on.",
+                      "Sign in with the Google account you were invited with.",
                   })
                 }
                 className="rounded-xl bg-rose-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-rose-800"
               >
                 Sign In / Verify Account
+              </button>
+            )}
+            {errorCode === "WHATSAPP_NUMBER_REQUIRED" && (
+              <button
+                type="button"
+                onClick={() => void load(ceremonyFilter)}
+                className="rounded-xl bg-rose-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-rose-800"
+              >
+                I&apos;ve Added My Number — Retry
               </button>
             )}
             <Link
@@ -332,20 +395,17 @@ export default function CelebrationSocialHub({
     );
   }
 
-  const visiblePhotos =
-    selectedAlbum === "All Memories"
-      ? photos
-      : photos.filter((p) => p.albumName === selectedAlbum);
+  const isAnnouncementComposer = canManage && composerMode === "announcement";
+  const broadcastReady = Boolean(broadcast?.templateConfigured);
 
   return (
     <div className={`mood-${wedding.moodTheme} ${embedded ? "space-y-5" : "mx-auto max-w-4xl px-4 py-6 sm:py-8 space-y-6"}`}>
-      {/* Festive Celebration Hero */}
       {!embedded && (
         <section className="mood-hero rounded-3xl p-6 sm:p-8 shadow-lg space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-amber-200">
               <Sparkles className="h-3.5 w-3.5" />
-              Celebration Social Page
+              Celebration Feed
             </span>
             <span className="rounded-full bg-black/25 px-3 py-1 text-xs font-semibold text-white">
               {formatCountdownLabel(wedding.date, wedding.endDate)}
@@ -379,22 +439,6 @@ export default function CelebrationSocialHub({
             >
               Invitation &amp; Update RSVP
             </Link>
-            <Link
-              href={`/events/${wedding.slug}/updates`}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 border border-white/25 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/25"
-            >
-              <Bell className="h-3.5 w-3.5" />
-              Live Updates
-            </Link>
-            {canAccessFamily && (
-              <Link
-                href={`/events/${wedding.slug}/family`}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-300 px-3.5 py-2 text-xs font-bold text-stone-950 hover:bg-amber-200"
-              >
-                <HeartHandshake className="h-3.5 w-3.5" />
-                Close Family Room
-              </Link>
-            )}
             {canManage && (
               <Link
                 href={`/host/weddings/${wedding.id}`}
@@ -407,498 +451,448 @@ export default function CelebrationSocialHub({
         </section>
       )}
 
-      {/* Celebratory Quick Stats */}
-      <div className="grid grid-cols-3 gap-2.5">
-        <div className="rounded-2xl border border-stone-200 bg-white p-3.5">
-          <div className="text-[11px] text-stone-500">Celebrating Together</div>
-          <div className="font-serif text-xl font-bold text-stone-900 tabular-nums">
-            {stats.confirmedHeadcount}
-          </div>
-          <div className="text-[11px] text-emerald-700 font-medium">
-            {stats.confirmedCount} RSVPs confirmed
-          </div>
-        </div>
-        <div className="rounded-2xl border border-stone-200 bg-white p-3.5">
-          <div className="text-[11px] text-stone-500">Planned Dates Shared</div>
-          <div className="font-serif text-xl font-bold text-stone-900 tabular-nums">
-            {stats.sharedDatesCount}
-          </div>
-          <div className="text-[11px] text-amber-700 font-medium">
-            Coordinate travel
-          </div>
-        </div>
-        <div className="rounded-2xl border border-stone-200 bg-white p-3.5">
-          <div className="text-[11px] text-stone-500">Shared Memories</div>
-          <div className="font-serif text-xl font-bold text-stone-900 tabular-nums">
-            {posts.length + photos.length}
-          </div>
-          <div className="text-[11px] text-rose-700 font-medium">
-            {photos.length} album photos
-          </div>
-        </div>
-      </div>
-
-      {/* Sub-navigation Tabs */}
-      <div className="grid grid-cols-3 gap-2 rounded-2xl bg-stone-100 p-1.5">
-        {(
-          [
-            { id: "moments", label: `Moments (${posts.length})`, icon: Sparkles },
-            { id: "whos_coming", label: `Who's Coming (${attendees.length})`, icon: Users },
-            { id: "photos", label: `Photos (${photos.length})`, icon: Camera },
-          ] as const
-        ).map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs font-semibold transition ${
-                active
-                  ? "bg-white text-stone-900 shadow-sm"
-                  : "text-stone-600 hover:text-stone-900"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{item.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
       {notice && (
         <p role="status" className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-medium text-emerald-900">
           {notice}
         </p>
       )}
 
-      {/* TAB 1: MOMENTS & WISHES FEED */}
-      {tab === "moments" && (
-        <div className="space-y-5">
-          <form
-            onSubmit={handleCreatePost}
-            className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5 shadow-sm space-y-3"
-          >
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  { id: "moment", label: "✨ Share a Moment" },
-                  { id: "wish", label: "💐 Blessings & Wishes" },
-                  { id: "plan", label: "✈️ Coordinate Travel / Outfits" },
-                ] as const
-              ).map((k) => (
-                <button
-                  key={k.id}
-                  type="button"
-                  onClick={() => setPostKind(k.id)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                    postKind === k.id
-                      ? "mood-button"
-                      : "bg-stone-100 text-stone-700 hover:bg-stone-200"
-                  }`}
-                >
-                  {k.label}
-                </button>
-              ))}
-            </div>
-
-            <textarea
-              rows={3}
-              value={postContent}
-              onChange={(e) => setPostContent(e.target.value)}
-              placeholder={
-                postKind === "wish"
-                  ? "Send your warmest blessings to the couple..."
-                  : postKind === "plan"
-                  ? "e.g. Landing in Udaipur on Dec 1 at 11 AM — anyone sharing a cab from the airport?"
-                  : "Share excitement, outfit teasers, dance practice updates, or memories..."
-              }
-              className="w-full rounded-xl border border-stone-300 bg-white p-3 text-sm focus:border-rose-600 focus:outline-none"
-            />
-
-            {postMediaId && (
-              <div className="relative rounded-xl overflow-hidden border border-stone-200 bg-stone-50">
-                <img
-                  src={`/api/media/${postMediaId}`}
-                  alt="Attached celebration photo"
-                  className="max-h-64 w-full object-contain"
-                />
-                <button
-                  type="button"
-                  onClick={() => setPostMediaId(null)}
-                  className="absolute top-2 right-2 rounded-full bg-stone-900/75 px-3 py-1 text-xs font-semibold text-white"
-                >
-                  Remove photo
-                </button>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100">
-                <ImagePlus className="h-4 w-4 text-rose-700" />
-                {uploadingMedia ? "Uploading..." : "Add Photo"}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif"
-                  disabled={uploadingMedia || submitting}
-                  onChange={handlePostPhotoSelect}
-                  className="hidden"
-                />
-              </label>
-
-              <button
-                type="submit"
-                disabled={submitting || uploadingMedia || (!postContent.trim() && !postMediaId)}
-                className="mood-button inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-semibold shadow-sm disabled:opacity-40 transition"
-              >
-                <Send className="h-3.5 w-3.5" />
-                {submitting ? "Posting..." : "Post to Celebration"}
-              </button>
-            </div>
-          </form>
-
-          {posts.length === 0 ? (
-            <div className="celebration-empty">
-              <img
-                src="/illustrations/social-memories.jpg"
-                alt="Joyful friends and family celebration photo frames with sparklers and fairy lights"
-                className="mx-auto mb-3 h-40 w-auto object-contain mix-blend-multiply"
-              />
-              <h3>Start the celebration conversation</h3>
-              <p>Be the first to share a wish, photo, or travel plan with fellow guests.</p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {posts.map((post) => (
-                <article
-                  key={post.id}
-                  className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5 shadow-sm space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-100 font-serif text-sm font-bold text-rose-800 overflow-hidden">
-                        {post.authorAvatarUrl ? (
-                          <img
-                            src={post.authorAvatarUrl}
-                            alt={post.authorName}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          post.authorName.charAt(0).toUpperCase()
-                        )}
-                      </div>
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold text-stone-900">
-                            {post.authorName}
-                          </span>
-                          <span className="mood-badge rounded-full px-2 py-0.5 text-[10px] font-bold uppercase">
-                            {post.kind}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-stone-400">
-                          {new Date(post.createdAt).toLocaleString("en-IN", {
-                            day: "numeric",
-                            month: "short",
-                            hour: "numeric",
-                            minute: "2-digit",
-                          })}
-                        </div>
-                      </div>
-                    </div>
-
-                    {(post.authorUserId === user?.id || canManage) && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePost(post.id)}
-                        className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600"
-                        title="Delete post"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  <p className="text-sm text-stone-800 whitespace-pre-line leading-relaxed">
-                    {post.content}
-                  </p>
-
-                  {post.mediaAssetId && (
-                    <img
-                      src={`/api/media/${post.mediaAssetId}`}
-                      alt="Celebration moment"
-                      className="max-h-96 w-full rounded-2xl object-contain bg-stone-50 border border-stone-100"
-                    />
-                  )}
-
-                  {/* Festive Emoji Reactions */}
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {SOCIAL_REACTIONS.map((r) => {
-                      const count = post.reactions[r.id] || 0;
-                      const active = post.myReactions.includes(r.id);
-                      return (
-                        <button
-                          key={r.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => handleReact(post.id, r.id)}
-                          className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                            active
-                              ? "border-rose-400 bg-rose-50 text-rose-900"
-                              : "border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100"
-                          }`}
-                        >
-                          <span>{r.symbol}</span>
-                          {count > 0 && <span className="tabular-nums">{count}</span>}
-                        </button>
-                      );
-                    })}
-                    <span className="ml-auto inline-flex items-center gap-1 text-xs text-stone-500">
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      {post.comments.length}
-                    </span>
-                  </div>
-
-                  {/* Comments */}
-                  {post.comments.length > 0 && (
-                    <div className="space-y-2 rounded-xl bg-stone-50 p-3">
-                      {post.comments.map((c) => (
-                        <div key={c.id} className="text-xs leading-relaxed">
-                          <span className="font-bold text-stone-900">
-                            {c.authorName}:{" "}
-                          </span>
-                          <span className="text-stone-700">{c.content}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      placeholder="Write a warm reply..."
-                      value={commentDrafts[post.id] || ""}
-                      onChange={(e) =>
-                        setCommentDrafts((prev) => ({
-                          ...prev,
-                          [post.id]: e.target.value,
-                        }))
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          void handleComment(post.id);
-                        }
-                      }}
-                      className="flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs focus:border-rose-600 focus:bg-white focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleComment(post.id)}
-                      className="rounded-xl bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800"
-                    >
-                      Reply
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 2: WHO'S COMING & PLANNED DATES */}
-      {tab === "whos_coming" && (
-        <section className="space-y-4">
-          <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="font-serif text-lg font-bold text-stone-900">
-                Who’s Coming &amp; Planned Dates
-              </h2>
-              <p className="text-xs text-stone-600">
-                See which guests confirmed attendance and their shared arrival–departure dates so you can coordinate travel and meetups.
-              </p>
-            </div>
-            <Link
-              href={`/invite/${wedding.slug}`}
-              className="mood-button inline-flex items-center justify-center rounded-xl px-4 py-2 text-xs font-semibold shrink-0"
-            >
-              Add / Update My Dates
-            </Link>
-          </div>
-
-          {attendees.length === 0 ? (
-            <div className="celebration-empty">
-              <Users className="h-7 w-7" />
-              <h3>RSVPs are rolling in soon</h3>
-              <p>Confirmed and tentative guests will appear here along with their shared dates.</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {attendees.map((g) => (
-                <div
-                  key={g.id}
-                  className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-sm font-bold text-stone-900">
-                        {g.name}
-                      </div>
-                      <div className="text-[11px] text-stone-500">
-                        {guestGroupLabel(g.guestGroup)} · {g.partySize}{" "}
-                        {g.partySize === 1 ? "guest" : "guests"}
-                      </div>
-                    </div>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                        g.rsvpStatus === "yes"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {g.rsvpStatus === "yes" ? "Attending" : "Maybe"}
-                    </span>
-                  </div>
-
-                  {g.plannedArrival ? (
-                    <div className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-900">
-                      <Calendar className="h-3.5 w-3.5 text-rose-700" />
-                      {formatShortDate(g.plannedArrival)}
-                      {g.plannedDeparture &&
-                        g.plannedDeparture !== g.plannedArrival &&
-                        ` – ${formatShortDate(g.plannedDeparture)}`}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-stone-400">
-                      Planned dates not shared yet
-                    </p>
-                  )}
-
-                  {g.rsvpNote && (
-                    <p className="text-xs italic text-stone-600">
-                      &ldquo;{g.rsvpNote}&rdquo;
-                    </p>
-                  )}
+      {canManage && pendingPosts.length > 0 && (
+        <section aria-label="Posts awaiting approval" className="rounded-2xl border-2 border-amber-300 bg-amber-50/70 p-4 sm:p-5 space-y-3">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-stone-900">
+            <Clock3 className="h-4 w-4 text-amber-700" />
+            Awaiting your approval ({pendingPosts.length})
+          </h2>
+          <p className="text-xs text-stone-600">
+            Guest posts appear in the feed only after you approve them. Rejected posts stay hidden.
+          </p>
+          <div className="space-y-3">
+            {pendingPosts.map((post) => (
+              <article key={post.id} className="rounded-xl border border-stone-200 bg-white p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-stone-900">{post.authorName}</span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-900">
+                    <Clock3 className="h-3 w-3" /> Pending
+                  </span>
                 </div>
-              ))}
-            </div>
-          )}
+                {post.subEventName && (
+                  <span className="inline-block rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
+                    {post.subEventName}
+                  </span>
+                )}
+                <p className="text-sm text-stone-800 whitespace-pre-line leading-relaxed">{post.content}</p>
+                {post.mediaAssetId && (
+                  <img
+                    src={`/api/media/${post.mediaAssetId}`}
+                    alt="Guest celebration photo awaiting approval"
+                    className="max-h-56 w-full rounded-xl object-contain bg-stone-50 border border-stone-100"
+                  />
+                )}
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={moderatingId === post.id}
+                    onClick={() => handleModerate(post.id, "approve")}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-40"
+                  >
+                    <Check className="h-3.5 w-3.5" /> Approve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={moderatingId === post.id}
+                    onClick={() => handleModerate(post.id, "reject")}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-40"
+                  >
+                    <X className="h-3.5 w-3.5" /> Reject
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
         </section>
       )}
 
-      {/* TAB 3: SHARED PHOTO ALBUMS */}
-      {tab === "photos" && (
-        <section className="space-y-4">
-          <div className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5 shadow-sm space-y-3">
-            <h2 className="font-serif text-lg font-bold text-stone-900">
-              Share Celebration Photos
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="text-xs font-semibold text-stone-700">
-                Album
-                <select
-                  value={uploadAlbum}
-                  onChange={(e) => setUploadAlbum(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm"
-                >
-                  {PHOTO_ALBUMS.map((alb) => (
-                    <option key={alb} value={alb}>
-                      {alb}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-xs font-semibold text-stone-700">
-                Caption (optional)
-                <input
-                  type="text"
-                  value={photoCaption}
-                  onChange={(e) => setPhotoCaption(e.target.value)}
-                  placeholder="e.g. Haldi dance with cousins!"
-                  className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-                />
-              </label>
-            </div>
-            <label className="mood-button inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-sm">
-              <Camera className="h-4 w-4" />
-              {uploadingPhoto ? "Uploading Photo..." : "Upload Photo to Album"}
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
-                disabled={uploadingPhoto}
-                onChange={handleAlbumPhotoUpload}
-                className="hidden"
-              />
-            </label>
+      <form
+        onSubmit={handleCreatePost}
+        className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5 shadow-sm space-y-3"
+      >
+        {canManage && (
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Post type">
+            <button
+              type="button"
+              onClick={() => setComposerMode("post")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                composerMode === "post" ? "mood-button" : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+              }`}
+            >
+              <Send className="h-3.5 w-3.5" /> Share a Post
+            </button>
+            <button
+              type="button"
+              onClick={() => setComposerMode("announcement")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                composerMode === "announcement" ? "mood-button" : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+              }`}
+            >
+              <Megaphone className="h-3.5 w-3.5" /> Post an Announcement
+            </button>
           </div>
+        )}
 
-          <div className="flex overflow-x-auto gap-1.5 pb-1 no-scrollbar">
-            {PHOTO_ALBUMS.map((alb) => (
+        {!isAnnouncementComposer && (
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: "moment", label: "✨ Share a Moment" },
+                { id: "wish", label: "💐 Blessings & Wishes" },
+                { id: "plan", label: "✈️ Coordinate Travel / Outfits" },
+              ] as const
+            ).map((k) => (
               <button
-                key={alb}
+                key={k.id}
                 type="button"
-                onClick={() => setSelectedAlbum(alb)}
-                className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                  selectedAlbum === alb
-                    ? "bg-stone-900 text-white"
-                    : "bg-white border border-stone-200 text-stone-700 hover:bg-stone-50"
+                onClick={() => setPostKind(k.id)}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  postKind === k.id
+                    ? "mood-button"
+                    : "bg-stone-100 text-stone-700 hover:bg-stone-200"
                 }`}
               >
-                {alb}
+                {k.label}
               </button>
             ))}
           </div>
+        )}
 
-          {visiblePhotos.length === 0 ? (
-            <div className="celebration-empty">
-              <img
-                src="/illustrations/social-memories.jpg"
-                alt="Festive celebration photo album collage"
-                className="mx-auto mb-3 h-40 w-auto object-contain mix-blend-multiply"
+        <textarea
+          rows={3}
+          value={postContent}
+          onChange={(e) => setPostContent(e.target.value)}
+          placeholder={
+            isAnnouncementComposer
+              ? "Announce ceremony timings, venue changes, or anything guests should know..."
+              : postKind === "wish"
+              ? "Send your warmest blessings to the couple..."
+              : postKind === "plan"
+              ? "e.g. Landing in Udaipur on Dec 1 at 11 AM — anyone sharing a cab from the airport?"
+              : "Share excitement, outfit teasers, dance practice updates, or memories..."
+          }
+          className="w-full rounded-xl border border-stone-300 bg-white p-3 text-sm focus:border-rose-600 focus:outline-none"
+        />
+
+        {postMediaId && !isAnnouncementComposer && (
+          <div className="relative rounded-xl overflow-hidden border border-stone-200 bg-stone-50">
+            <img
+              src={`/api/media/${postMediaId}`}
+              alt="Attached celebration photo"
+              className="max-h-64 w-full object-contain"
+            />
+            <button
+              type="button"
+              onClick={() => setPostMediaId(null)}
+              className="absolute top-2 right-2 rounded-full bg-stone-900/75 px-3 py-1 text-xs font-semibold text-white"
+            >
+              Remove photo
+            </button>
+          </div>
+        )}
+
+        {subEvents.length > 0 && (
+          <label className="block text-xs font-semibold text-stone-700">
+            Celebration
+            <select
+              value={postSubEventId}
+              onChange={(e) => setPostSubEventId(e.target.value)}
+              className="mt-1 w-full min-h-11 rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm sm:max-w-xs"
+            >
+              <option value="">Whole celebration</option>
+              {subEvents.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {isAnnouncementComposer && (
+          <div className="space-y-2 rounded-xl bg-stone-50 border border-stone-200 p-3">
+            <label className="flex items-center gap-2 text-xs font-semibold text-stone-800">
+              <input
+                type="checkbox"
+                checked={announcePinned}
+                onChange={(e) => setAnnouncePinned(e.target.checked)}
+                className="h-4 w-4 accent-rose-700"
               />
-              <h3>No photos in {selectedAlbum} yet</h3>
-              <p>Upload candid photos from Haldi, Mehndi, Sangeet, and family moments.</p>
-            </div>
+              Pin this announcement at the top of the feed
+            </label>
+            <label className="flex items-start gap-2 text-xs font-semibold text-stone-800">
+              <input
+                type="checkbox"
+                checked={notifyWhatsApp}
+                disabled={!broadcastReady}
+                onChange={(e) => setNotifyWhatsApp(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-emerald-700 disabled:opacity-40"
+              />
+              <span>
+                Also notify invited guests on WhatsApp
+                <span className="block font-normal text-stone-500">
+                  {broadcastReady
+                    ? `Sends to ${broadcast?.recipientCount ?? 0} invited guest(s) with a WhatsApp number on file.`
+                    : "WhatsApp update alerts aren't configured yet — the announcement will still appear in the feed."}
+                </span>
+              </span>
+            </label>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {!isAnnouncementComposer ? (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100">
+              <ImagePlus className="h-4 w-4 text-rose-700" />
+              {uploadingMedia ? "Uploading..." : "Add Photo"}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                disabled={uploadingMedia || submitting}
+                onChange={handlePostPhotoSelect}
+                className="hidden"
+              />
+            </label>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {visiblePhotos.map((p) => (
-                <figure
-                  key={p.id}
-                  className="group relative overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm"
-                >
-                  <img
-                    src={`/api/media/${p.assetId}`}
-                    alt={p.caption || p.albumName}
-                    className="h-48 sm:h-56 w-full object-cover bg-stone-100"
-                  />
-                  <figcaption className="p-2.5 space-y-0.5">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700 truncate">
-                        {p.albumName}
+            <span />
+          )}
+
+          <button
+            type="submit"
+            disabled={
+              submitting ||
+              uploadingMedia ||
+              (!postContent.trim() && (isAnnouncementComposer || !postMediaId))
+            }
+            className="mood-button inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-semibold shadow-sm disabled:opacity-40 transition"
+          >
+            {isAnnouncementComposer ? (
+              <Megaphone className="h-3.5 w-3.5" />
+            ) : (
+              <Send className="h-3.5 w-3.5" />
+            )}
+            {submitting
+              ? "Posting..."
+              : isAnnouncementComposer
+              ? "Publish Announcement"
+              : canManage
+              ? "Post to Celebration"
+              : "Send for Approval"}
+          </button>
+        </div>
+        {!canManage && (
+          <p className="text-[11px] text-stone-400">
+            Your post will appear in the feed once the host approves it.
+          </p>
+        )}
+      </form>
+
+      {subEvents.length > 0 && (
+        <div className="flex overflow-x-auto gap-1.5 pb-1 no-scrollbar" role="group" aria-label="Filter feed by celebration">
+          {[
+            { id: "all" as CeremonyFilter, label: "All celebrations" },
+            { id: "overall" as CeremonyFilter, label: "Whole celebration" },
+            ...subEvents.map((s) => ({ id: s.id as CeremonyFilter, label: s.name })),
+          ].map((chip) => (
+            <button
+              key={chip.id}
+              type="button"
+              aria-pressed={ceremonyFilter === chip.id}
+              onClick={() => selectCeremonyFilter(chip.id)}
+              className={`whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-semibold transition ${
+                ceremonyFilter === chip.id
+                  ? "bg-stone-900 text-white"
+                  : "bg-white border border-stone-200 text-stone-700 hover:bg-stone-50"
+              }`}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {posts.length === 0 ? (
+        <div className="celebration-empty">
+          <img
+            src="/illustrations/social-memories.jpg"
+            alt="Joyful friends and family celebration photo frames with sparklers and fairy lights"
+            className="mx-auto mb-3 h-40 w-auto object-contain mix-blend-multiply"
+          />
+          <h3>
+            {ceremonyFilter === "all"
+              ? "Start the celebration conversation"
+              : "Nothing here yet for this celebration"}
+          </h3>
+          <p>
+            {ceremonyFilter === "all"
+              ? "Be the first to share a wish, photo, or travel plan with fellow guests."
+              : "Posts tagged to this ceremony will appear here."}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {posts.map((post) => (
+            <article
+              key={post.id}
+              className={`rounded-2xl border bg-white p-4 sm:p-5 shadow-sm space-y-3 ${
+                post.kind === "announcement" ? "border-rose-300" : "border-stone-200"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-100 font-serif text-sm font-bold text-rose-800 overflow-hidden">
+                    {post.authorAvatarUrl ? (
+                      <img
+                        src={post.authorAvatarUrl}
+                        alt={post.authorName}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      post.authorName.charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-stone-900">
+                        {post.authorName}
                       </span>
-                      {(p.uploaderUserId === user?.id || canManage) && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePhoto(p.id)}
-                          className="text-stone-400 hover:text-red-600 p-0.5"
-                          title="Remove photo"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                      {post.kind === "announcement" ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-700 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                          <Megaphone className="h-3 w-3" /> Host announcement
+                        </span>
+                      ) : (
+                        <span className="mood-badge rounded-full px-2 py-0.5 text-[10px] font-bold uppercase">
+                          {post.kind}
+                        </span>
+                      )}
+                      {post.subEventName && (
+                        <span className="rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
+                          {post.subEventName}
+                        </span>
+                      )}
+                      {post.status === "pending" && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-900">
+                          <Clock3 className="h-3 w-3" /> Awaiting host approval
+                        </span>
+                      )}
+                      {post.isPinned && (
+                        <span className="rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-900">
+                          Pinned
+                        </span>
                       )}
                     </div>
-                    {p.caption && (
-                      <p className="text-xs text-stone-800 line-clamp-2">{p.caption}</p>
-                    )}
-                    <p className="text-[11px] text-stone-400">By {p.uploaderName}</p>
-                  </figcaption>
-                </figure>
-              ))}
-            </div>
-          )}
-        </section>
+                    <div className="text-[11px] text-stone-400">
+                      {new Date(post.createdAt).toLocaleString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {(post.authorUserId === user?.id || canManage) && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePost(post.id)}
+                    className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600"
+                    title="Delete post"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              <p className="text-sm text-stone-800 whitespace-pre-line leading-relaxed">
+                {post.content}
+              </p>
+
+              {post.mediaAssetId && (
+                <img
+                  src={`/api/media/${post.mediaAssetId}`}
+                  alt="Celebration moment"
+                  className="max-h-96 w-full rounded-2xl object-contain bg-stone-50 border border-stone-100"
+                />
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {SOCIAL_REACTIONS.map((r) => {
+                  const count = post.reactions[r.id] || 0;
+                  const active = post.myReactions.includes(r.id);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleReact(post.id, r.id)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                        active
+                          ? "border-rose-400 bg-rose-50 text-rose-900"
+                          : "border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100"
+                      }`}
+                    >
+                      <span>{r.symbol}</span>
+                      {count > 0 && <span className="tabular-nums">{count}</span>}
+                    </button>
+                  );
+                })}
+                <span className="ml-auto inline-flex items-center gap-1 text-xs text-stone-500">
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  {post.comments.length}
+                </span>
+              </div>
+
+              {post.comments.length > 0 && (
+                <div className="space-y-2 rounded-xl bg-stone-50 p-3">
+                  {post.comments.map((c) => (
+                    <div key={c.id} className="text-xs leading-relaxed">
+                      <span className="font-bold text-stone-900">
+                        {c.authorName}:{" "}
+                      </span>
+                      <span className="text-stone-700">{c.content}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="Write a comment..."
+                  aria-label="Write a comment"
+                  value={commentDrafts[post.id] || ""}
+                  onChange={(e) =>
+                    setCommentDrafts((prev) => ({
+                      ...prev,
+                      [post.id]: e.target.value,
+                    }))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleComment(post.id);
+                    }
+                  }}
+                  className="flex-1 min-h-11 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs focus:border-rose-600 focus:bg-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleComment(post.id)}
+                  className="rounded-xl bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800"
+                >
+                  Comment
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
       )}
     </div>
   );

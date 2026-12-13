@@ -20,6 +20,7 @@ WHATSAPP_PHONE_NUMBER_ID="your Meta Phone Number ID"
 WHATSAPP_ACCESS_TOKEN="your token"
 WHATSAPP_API_VERSION="v25.0"
 WHATSAPP_INVITATION_TEMPLATE="memorica_event_invitation"
+WHATSAPP_UPDATE_TEMPLATE="" # optional: enables host update broadcasts once approved (see below)
 WHATSAPP_TEMPLATE_LANGUAGE="en_US"
 MEMORICA_PUBLIC_URL="https://your-memorica-hostname.example"
 ```
@@ -81,6 +82,14 @@ Your presence, love and blessings would mean so much to us as we begin this new 
 
 
 Wedding invitations are sent from **Guests & Invitations** after selecting guests and a card. The **Invitation cards** tab is for managing uploaded cards. Co-admin email setup is described in [co-admin-email-setup.md](./co-admin-email-setup.md).
+
+## Event update broadcasts
+
+Hosts can optionally notify invited guests on WhatsApp when publishing an announcement from the celebration feed ("Also notify invited guests on WhatsApp", off by default). Broadcasts are explicit per announcement — publishing an update never sends messages unless the host confirms it, and only once an approved update template is configured via `WHATSAPP_UPDATE_TEMPLATE`. Until then, announcements still appear in the feed and the composer explains that no messages were sent.
+
+- Template contract: **four positional BODY parameters** — guest name, event title, short update text (whitespace-collapsed, truncated to 60 characters), and the celebration feed URL (`/events/<slug>/social`). No header or buttons. Suggested category: Utility.
+- Recipients are the event's guests with a reachable number (`Guest.phone` or the linked account's WhatsApp number collected at sign-in). Each send is reserved atomically in `WhatsAppUpdateNotification` (`@@unique([updateId, guestId])`), so retrying a publish never double-sends; the same signed webhook advances delivered/read/failed states.
+- Sends run in small concurrent batches capped per publish. Delivery language stays honest: "Accepted" is not delivery (see below).
 
 ## Delivery and failure reports
 

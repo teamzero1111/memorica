@@ -727,6 +727,12 @@ export default function HomePage() {
                   >
                     Invitation &amp; RSVP
                   </Link>
+                  <Link
+                    className="card-secondary"
+                    href={`/events/${w.slug}/social`}
+                  >
+                    Celebration feed
+                  </Link>
 
                 </div>
               </article>

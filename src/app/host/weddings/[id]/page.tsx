@@ -10,6 +10,7 @@ import EventCreatedCelebration from "@/components/EventCreatedCelebration";
 import EventSetupForm from "@/components/EventSetupForm";
 import InviteProgressTracker from "@/components/guests/InviteProgressTracker";
 import TeamAccessManager from "@/components/roles/TeamAccessManager";
+import CelebrationSocialHub from "@/components/social/CelebrationSocialHub";
 import { missingEventDetails } from "@/lib/event-setup";
 import {
   formatCountdownLabel,
@@ -40,6 +41,7 @@ import {
   ExternalLink,
   Lock,
   MapPin,
+  MessagesSquare,
   Plus,
   Search,
   Share2,
@@ -58,6 +60,8 @@ export default function HostWeddingWorkspacePage() {
   const { user, loading: authLoading, openAuthModal, refreshAuth } = useAuth();
 
   const [activeTab, setActiveTab] = useState<HostTab>("setup");
+  const [pendingFeedCount, setPendingFeedCount] = useState(0);
+  const initialTabDecidedRef = useRef(false);
   const whatsappDelivery = useWhatsAppDeliveryStatus(params.id, !authLoading && activeTab === "guests");
   const tabContentRef = useRef<HTMLDivElement>(null);
   const handleMobileTabSelect = useCallback((tab: HostTab) => {
@@ -157,6 +161,12 @@ export default function HostWeddingWorkspacePage() {
       }
 
       syncUpdatedWedding(data.wedding);
+      if (!initialTabDecidedRef.current) {
+        initialTabDecidedRef.current = true;
+        if (!missingEventDetails(data.wedding).length) {
+          setActiveTab("feed");
+        }
+      }
       setIsOwner(Boolean(data.isOwner));
       setMyRoleLabel(data.detailedRole === "co_admin" ? "Co-Admin" : "Owner");
       setGuests(data.guests || []);
@@ -177,6 +187,24 @@ export default function HostWeddingWorkspacePage() {
   useEffect(() => {
     if (!authLoading) void loadWorkspace();
   }, [authLoading, loadWorkspace]);
+
+  useEffect(() => {
+    if (!wedding) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/weddings/${wedding.id}/social`, {
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: { ...encodeUserHintHeader(user) },
+        });
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (!cancelled) setPendingFeedCount((data.pendingPosts || []).length);
+      } catch { /* Badge is best-effort. */ }
+    })();
+    return () => { cancelled = true; };
+  }, [wedding?.id]);
 
   const handleSaveWeddingDetails = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -531,6 +559,12 @@ export default function HostWeddingWorkspacePage() {
 
         <div className="hidden sm:flex flex-wrap gap-1.5 pt-2 border-t border-stone-100">
           {[
+            {
+              id: "feed" as HostTab,
+              label: "Feed",
+              icon: MessagesSquare,
+              badge: pendingFeedCount > 0 ? pendingFeedCount : null,
+            },
             { id: "setup" as HostTab, label: "Setup", icon: Edit3, badge: null },
             {
               id: "guests" as HostTab,
@@ -573,6 +607,7 @@ export default function HostWeddingWorkspacePage() {
               (t) =>
                 !missingEventDetails(wedding).length ||
                 [
+                  "feed",
                   "setup",
                   "share",
                   "team",
@@ -613,6 +648,7 @@ export default function HostWeddingWorkspacePage() {
       </div>
 
       <div ref={tabContentRef} className="scroll-mt-20 space-y-5">
+      {activeTab === "feed" && <CelebrationSocialHub slugOrId={wedding.id} embedded onPendingCountChange={setPendingFeedCount} />}
       {activeTab === "setup" && <EventSetupForm key={wedding.id} wedding={wedding} onNext={() => setActiveTab("share")} onInvite={() => setActiveTab("guests")} onSaved={syncUpdatedWedding} />}
       {activeTab !== "setup" && missingEventDetails(wedding).length > 0 && <div className="rounded-2xl bg-amber-50 border border-amber-200 p-5 text-sm">Complete the couple’s names, event details and overall invitation card before inviting contacts. <button onClick={()=>setActiveTab("setup")} className="underline font-semibold">Complete event details</button></div>}
 

@@ -1,4 +1,5 @@
 import { contactValues } from "./contact-import";
+import { validPhone } from "./contact-validation";
 import { parseEventSetup, normalizeEventSetup, EVENT_TYPES, missingEventDetails, validateSubEventDates, invitationOptions } from "./event-setup";
 import { normalizeEventMood, normalizeGuestGroup } from "./format";
 import crypto from "crypto";
@@ -67,6 +68,7 @@ export function mapUserToDTO(u: User): UserDTO {
     name: u.name,
     email: u.email,
     phone: u.phone,
+    whatsappPhone: u.whatsappPhone,
     avatarUrl: u.avatarUrl,
     googleSub: u.googleSub,
     accountStatus: (u.accountStatus as AccountStatus) || "verified",
@@ -149,6 +151,7 @@ export function mapUpdateToDTO(
     category: u.category as UpdateCategory,
     isPinned: u.isPinned,
     publicationStatus: u.publicationStatus as PublicationStatus,
+    subEventId: u.subEventId ?? null,
     createdAt: u.createdAt.toISOString(),
     updatedAt: u.updatedAt.toISOString(),
   };
@@ -1576,6 +1579,54 @@ export async function resolveGuestConflict(params: {
   return mapGuestToDTO(updated);
 }
 
+function resolveSubEventId(weddingRow: Wedding, subEventId?: string | null): string | null {
+  if (!subEventId) return null;
+  const setup = parseEventSetup(weddingRow.setupDetails);
+  if (!setup.subEvents.some((s) => s.id === subEventId)) {
+    throw new Error("Selected celebration was not found for this event.");
+  }
+  return subEventId;
+}
+
+/**
+ * Saves the user's WhatsApp number (with opt-in timestamp) and propagates it
+ * to every guest record linked to this user across all events. Unclaimed
+ * records matching the user are claimed first; records claimed by other
+ * accounts are never touched.
+ */
+export async function saveUserWhatsAppNumber(userId: string, rawPhone: string): Promise<UserDTO> {
+  if (!validPhone(rawPhone)) {
+    throw new Error("Enter a valid WhatsApp number with its country code.");
+  }
+  const phone = normalizePhone(rawPhone);
+  if (!phone) {
+    throw new Error("Enter a valid WhatsApp number with its country code.");
+  }
+  const existing = await prisma.user.findUnique({ where: { id: userId } });
+  if (!existing) throw new Error("User not found.");
+
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: { whatsappPhone: phone, whatsappConsentAt: new Date() },
+  });
+
+  await linkUserToMatchingGuestRecords({ ...updated, phone: updated.phone ?? phone });
+  await prisma.guest.updateMany({
+    where: { linkedUserId: userId },
+    data: { phone },
+  });
+
+  await trackAnalyticsEvent({
+    eventType: "whatsapp_number_saved",
+    actorRole: "guest",
+    summary: "Guest saved WhatsApp number for RSVP and update alerts",
+    metadata: { whatsappOptIn: true },
+  }).catch(() => undefined);
+
+  const fresh = await prisma.user.findUnique({ where: { id: userId } });
+  return mapUserToDTO(fresh ?? updated);
+}
+
 /**
  * FR-07: Host publishes, edits, or removes event updates.
  */
@@ -1585,6 +1636,7 @@ export async function createEventUpdate(params: {
   textContent: string;
   category?: UpdateCategory;
   isPinned?: boolean;
+  subEventId?: string | null;
 }): Promise<EventUpdateDTO> {
   const wedding = await assertCanManageWedding(
     params.weddingId,
@@ -1597,18 +1649,36 @@ export async function createEventUpdate(params: {
     throw new Error("Update content cannot be empty.");
   }
 
-  const created = await prisma.eventUpdate.create({
-    data: {
-      weddingId: wedding.id,
-      authorUserId: params.authorUserId,
-      textContent,
-      category: params.category || "announcement",
-      isPinned: Boolean(params.isPinned),
-      publicationStatus: "published",
-    },
-    include: {
-      author: { select: { name: true } },
-    },
+  const subEventId = resolveSubEventId(wedding, params.subEventId);
+  const created = await prisma.$transaction(async (tx) => {
+    const update = await tx.eventUpdate.create({
+      data: {
+        weddingId: wedding.id,
+        authorUserId: params.authorUserId,
+        textContent,
+        category: params.category || "announcement",
+        isPinned: Boolean(params.isPinned),
+        publicationStatus: "published",
+        subEventId,
+      },
+      include: {
+        author: { select: { name: true } },
+      },
+    });
+    await tx.socialPost.create({
+      data: {
+        weddingId: wedding.id,
+        authorUserId: params.authorUserId,
+        space: "social",
+        kind: "announcement",
+        content: textContent,
+        isPinned: Boolean(params.isPinned),
+        status: "approved",
+        subEventId,
+        sourceUpdateId: update.id,
+      },
+    });
+    return update;
   });
 
   await trackAnalyticsEvent({
@@ -1632,6 +1702,7 @@ export async function editEventUpdate(params: {
   textContent?: string;
   category?: UpdateCategory;
   isPinned?: boolean;
+  subEventId?: string | null;
 }): Promise<EventUpdateDTO> {
   const wedding = await assertCanManageWedding(
     params.weddingId,
@@ -1646,6 +1717,11 @@ export async function editEventUpdate(params: {
     throw new Error("Event update not found.");
   }
 
+  const subEventId =
+    params.subEventId !== undefined
+      ? resolveSubEventId(wedding, params.subEventId)
+      : undefined;
+
   const updated = await prisma.eventUpdate.update({
     where: { id: existing.id },
     data: {
@@ -1656,9 +1732,23 @@ export async function editEventUpdate(params: {
       ...(params.isPinned !== undefined
         ? { isPinned: Boolean(params.isPinned) }
         : {}),
+      ...(subEventId !== undefined ? { subEventId } : {}),
     },
     include: {
       author: { select: { name: true } },
+    },
+  });
+
+  await prisma.socialPost.updateMany({
+    where: { sourceUpdateId: existing.id },
+    data: {
+      ...(params.textContent !== undefined
+        ? { content: params.textContent.trim() }
+        : {}),
+      ...(params.isPinned !== undefined
+        ? { isPinned: Boolean(params.isPinned) }
+        : {}),
+      ...(subEventId !== undefined ? { subEventId } : {}),
     },
   });
 
@@ -1676,7 +1766,12 @@ export async function removeEventUpdate(params: {
     "Forbidden: Only event organizers can remove event updates."
   );
 
-  await prisma.eventUpdate.deleteMany({
-    where: { id: params.updateId, weddingId: wedding.id },
-  });
+  await prisma.$transaction([
+    prisma.socialPost.deleteMany({
+      where: { sourceUpdateId: params.updateId, weddingId: wedding.id },
+    }),
+    prisma.eventUpdate.deleteMany({
+      where: { id: params.updateId, weddingId: wedding.id },
+    }),
+  ]);
 }

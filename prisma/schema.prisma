@@ -14,6 +14,8 @@ model User {
   email               String?           @unique
   phone               String?           @unique
   googleSub           String?           @unique
+  whatsappPhone       String?
+  whatsappConsentAt   DateTime?
   avatarImage         Bytes?
   avatarMime          String?
   avatarUrl           String?
@@ -98,6 +100,7 @@ model Wedding {
 
 model Guest {
   whatsappInvitations WhatsAppInvitation[]
+  whatsappUpdateNotifications WhatsAppUpdateNotification[]
   invitationKey            String    @default("overall")
   id                       String    @id @default(cuid())
   weddingId                String
@@ -148,6 +151,9 @@ model EventUpdate {
   category          String   @default("announcement") // "announcement" | "schedule" | "logistics" | "welcome"
   isPinned          Boolean  @default(false)
   publicationStatus String   @default("published")    // "published" | "archived"
+  subEventId        String?
+  feedPosts         SocialPost[]
+  whatsappNotifications WhatsAppUpdateNotification[]
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -215,6 +221,26 @@ model WhatsAppInvitation {
   @@index([messageId])
 }
 
+model WhatsAppUpdateNotification {
+  id            String      @id @default(cuid())
+  updateId      String
+  update        EventUpdate @relation(fields: [updateId], references: [id], onDelete: Cascade)
+  guestId       String
+  guest         Guest       @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  recipient     String
+  consentAt     DateTime
+  status        String      @default("sending")
+  messageId     String?
+  attemptToken  String?     @unique
+  statusAt      DateTime?
+  error         String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@unique([updateId, guestId])
+  @@index([messageId])
+}
+
 model EventRoleInvite {
   id              String   @id @default(cuid())
   weddingId       String
@@ -254,6 +280,10 @@ model SocialPost {
   content      String
   mediaAssetId String?
   isPinned     Boolean          @default(false)
+  status       String           @default("approved") // "pending" | "approved" | "rejected"
+  subEventId   String?
+  sourceUpdateId String?
+  sourceUpdate EventUpdate?     @relation(fields: [sourceUpdateId], references: [id], onDelete: SetNull)
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 
@@ -261,6 +291,7 @@ model SocialPost {
   reactions    SocialReaction[]
 
   @@index([weddingId, space, createdAt])
+  @@index([weddingId, status, createdAt])
 }
 
 model SocialComment {

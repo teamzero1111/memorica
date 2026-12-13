@@ -1,6 +1,6 @@
 // Server-only. Never persist inbound message bodies, contacts or raw provider errors.
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { WhatsAppInvitation } from "@prisma/client";
+import type { WhatsAppInvitation, WhatsAppUpdateNotification } from "@prisma/client";
 import { prisma } from "./prisma";
 
 export function deliveryReportingConfig() {
@@ -37,10 +37,10 @@ function failureMessage(errors: unknown): string {
   const descriptions: Record<number, string> = {
     131026: "WhatsApp could not deliver to this recipient. Check that their number is active on WhatsApp.",
     131042: "Meta reported a payment issue. Check WhatsApp billing.",
-    131049: "Meta limited delivery of this marketing invitation. Wait at least 24 hours before considering another send.",
+    131049: "Meta limited delivery of this marketing message. Wait at least 24 hours before considering another send.",
     131050: "This recipient has opted out of marketing messages from this business. Do not resend.",
-    132015: "Meta paused the invitation template. Check its status in WhatsApp Manager.",
-    132016: "Meta disabled the invitation template. Check its status in WhatsApp Manager.",
+    132015: "Meta paused the message template. Check its status in WhatsApp Manager.",
+    132016: "Meta disabled the message template. Check its status in WhatsApp Manager.",
     130429: "Meta limited the sending rate. Check the account before another send.",
   };
   return typeof code === "number" && Number.isSafeInteger(code) && code > 0
@@ -70,14 +70,23 @@ export async function applyDeliveryReports(payload: unknown) {
         const reportStatus = status as ReportStatus;
         // Compare-and-set prevents concurrent or out-of-order reports from
         // replacing Delivered/Read with Sent/Failed. Retries get a new token.
+        // Reports apply to both invitation deliveries and update broadcasts.
         for (let attempt = 0; attempt < 4; attempt++) {
-          const delivery: WhatsAppInvitation | null = await prisma.whatsAppInvitation.findFirst({where:{OR:[{messageId}, ...(attemptToken ? [{attemptToken}] : [])]}});
+          const or: ({ messageId: string } | { attemptToken: string })[] = attemptToken
+            ? [{messageId}, {attemptToken}]
+            : [{messageId}];
+          const invitation: WhatsAppInvitation | null = await prisma.whatsAppInvitation.findFirst({where:{OR:or}});
+          const notification: WhatsAppUpdateNotification | null = invitation
+            ? null
+            : await prisma.whatsAppUpdateNotification.findFirst({where:{OR:or}});
+          const delivery: WhatsAppInvitation | WhatsAppUpdateNotification | null = invitation || notification;
           if (!delivery || (attemptToken && delivery.attemptToken !== attemptToken) || (delivery.messageId && delivery.messageId !== messageId) ||
             !predecessors[reportStatus].includes(delivery.status)) break;
-          const result = await prisma.whatsAppInvitation.updateMany({
-            where:{id:delivery.id,status:delivery.status,messageId:delivery.messageId,attemptToken:delivery.attemptToken},
-            data:{status:reportStatus,messageId,statusAt,error:reportStatus === "failed" ? failureMessage(item.errors) : null},
-          });
+          const where = {id:delivery.id,status:delivery.status,messageId:delivery.messageId,attemptToken:delivery.attemptToken};
+          const data = {status:reportStatus,messageId,statusAt,error:reportStatus === "failed" ? failureMessage(item.errors) : null};
+          const result = invitation
+            ? await prisma.whatsAppInvitation.updateMany({where,data})
+            : await prisma.whatsAppUpdateNotification.updateMany({where,data});
           if (result.count) break;
           if (attempt === 3) throw new Error("Concurrent delivery update; retry notification.");
         }

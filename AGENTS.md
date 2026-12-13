@@ -12,7 +12,7 @@
 - Manual guests require name and mobile; email is optional. Hide family-side and expected-size fields.
 - Use **Guests & Invitations** as the combined guest/sending area; keep the cards tab for uploads only. Co-admin guest filters default to All organizers and show who added each guest. New co-admin email invitations require explicit acceptance by the matching verified Google account; never auto-claim them on sign-in. Personal guest invitation links are claimed by the first verified Google account that signs in through them; other accounts must never relink or edit the claimed guest, and hosts can reset the sign-in link from the guest list.
 - Guest lists open on **Remaining**. Invited guests without replies appear in **RSVP pending**, responses in **Yes/No**; retain existing Maybe responses. Do not enable RSVP reminder sends until a separate template is approved.
-- Hide social/photos, close-family planning, budgets, bookings and live updates from the normal journey. Preserve their stored data and server permissions. These release decisions take precedence over the broader future vision below.
+- The celebration **feed is the opening view** for hosts (default workspace tab) and guests (single feed-only page): host announcements mirrored into the feed, approved guest posts, sub-event (ceremony) filters, like/comment (flat, no replies). Guest posts stay hidden until a host approves them. Signed-in guests without a WhatsApp number on file hit a blocking number prompt (saved to their account and propagated to all their guest records) before the feed opens. Keep hiding close-family planning, budgets, bookings and live updates from the normal journey; preserve their stored data and server permissions. These release decisions take precedence over the broader future vision below.
 
 
 ### Core Product Pitch — Built for Any Occasion
@@ -120,6 +120,7 @@ All access rules **must be enforced server-side** (never trust client role hints
 3. **WhatsApp Cloud API Invariants**
    - Keep `src/lib/whatsapp.ts` strictly server-only; never place secrets in `NEXT_PUBLIC_` vars or return raw Meta error strings to clients.
    - Maintain atomic duplicate-send prevention (`@@unique([guestId, invitationKey])`) and explicit host consent confirmation before sending.
+   - Event-update broadcasts are **host opt-in per announcement** (`notifyWhatsApp`, default off) and gated by `WHATSAPP_UPDATE_TEMPLATE`; dedupe via `@@unique([updateId, guestId])` on `WhatsAppUpdateNotification`. When the template is unset, announcements still publish to the feed and no messages are sent.
    - Never auto-guess or auto-split `coupleNames` into `groomName` / `brideName` for `memorica_wedding_celebration`.
    - Keep delivery status language honest: Accepted is not delivery. Only signed Meta status reports may advance an invitation to Sent/Delivered/Read/Failed. The `/api/webhooks/whatsapp` callback requires the App Secret, a private verification token and the configured sender; activation also requires Meta's messages/WABA subscriptions. Preserve monotonic delivery updates, per-attempt correlation and no automatic resend.
 

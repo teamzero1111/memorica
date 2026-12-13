@@ -11,6 +11,7 @@ import { UserDTO } from "@/lib/types";
 import { loadAuthStatus, HostedWeddingSummary, InvitedWeddingSummary } from "@/lib/auth-status";
 export type { HostedWeddingSummary, InvitedWeddingSummary } from "@/lib/auth-status";
 import { GoogleSignIn } from "@/components/auth/GoogleSignIn";
+import WhatsAppNumberGate from "@/components/auth/WhatsAppNumberGate";
 import { CheckCircle2, Lock, X } from "lucide-react";
 
 export interface AuthModalOptions {
@@ -119,6 +120,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
+
+      <WhatsAppNumberGate />
 
       {modalOpen && (
         <div role="dialog" aria-modal="true" aria-label="Sign in to Memorica" className="sheet-overlay fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-950/40 sm:p-4 backdrop-blur-sm">

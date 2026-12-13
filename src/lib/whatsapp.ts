@@ -7,6 +7,7 @@ export function whatsappConfig() {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || "";
   const version = process.env.WHATSAPP_API_VERSION || "v25.0";
   const template = process.env.WHATSAPP_INVITATION_TEMPLATE || "";
+  const updateTemplate = (process.env.WHATSAPP_UPDATE_TEMPLATE || "").trim();
   const language = process.env.WHATSAPP_TEMPLATE_LANGUAGE || "en_US";
   let origin = "";
   try {
@@ -19,7 +20,8 @@ export function whatsappConfig() {
     !/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language) && "template language",
     !origin && "public HTTPS Memorica address",
   ].filter(Boolean) as string[];
-  return {token,phoneNumberId,version,template,language,origin,missing,weddingTemplate:template === "memorica_wedding_celebration"};
+  const updateTemplateValid = /^[a-z0-9_]+$/.test(updateTemplate);
+  return {token,phoneNumberId,version,template,updateTemplate,updateTemplateValid,language,origin,missing,weddingTemplate:template === "memorica_wedding_celebration"};
 }
 export function whatsappHostAuthorized(user: Pick<UserDTO,"email"|"googleSub"|"accountStatus">, canManageEvent: boolean) {
   return canManageEvent && user.accountStatus === "verified" && Boolean(user.googleSub?.trim()) &&
@@ -40,6 +42,21 @@ export async function sendWhatsAppInvitation(input: {phone:string;name:string;ti
   const config = whatsappConfig();
   if (config.missing.length) throw new WhatsAppSendError("WhatsApp setup is incomplete.");
   return sendPayload(invitationPayload(input, config), config, transport);
+}
+export function updateNotificationPayload(input: {phone:string;name:string;title:string;updateText:string;url:string;attemptToken?:string}, config = whatsappConfig()) {
+  const phone = validateIdentifier(input.phone, "phone").slice(1);
+  // Template contract: four positional BODY parameters — guest name, event title, short update text, feed URL.
+  const text = (value:string) => value.replace(/\s+/g, " ").trim();
+  const updateText = text(input.updateText).slice(0, 60);
+  if (!config.updateTemplateValid) throw new WhatsAppSendError("WhatsApp update alerts are not configured yet.");
+  const parameters = [input.name, input.title, updateText || input.title, input.url];
+  return {messaging_product:"whatsapp",to:phone,type:"template",...(input.attemptToken ? {biz_opaque_callback_data:input.attemptToken} : {}),template:{name:config.updateTemplate,language:{code:config.language},components:[{type:"body",parameters:parameters.map(value=>({type:"text",text:text(value)}))}]}};
+}
+export async function sendWhatsAppUpdateNotification(input: {phone:string;name:string;title:string;updateText:string;url:string;attemptToken?:string}, transport: typeof fetch = fetch) {
+  const config = whatsappConfig();
+  if (config.missing.length) throw new WhatsAppSendError("WhatsApp setup is incomplete.");
+  if (!config.updateTemplateValid) throw new WhatsAppSendError("WhatsApp update alerts are not configured yet.");
+  return sendPayload(updateNotificationPayload(input, config), config, transport);
 }
 export function whatsappTestRecipients(): string[] {
   if (process.env.NODE_ENV !== "development") return [];

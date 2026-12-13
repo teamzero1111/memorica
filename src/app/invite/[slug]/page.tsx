@@ -290,9 +290,7 @@ function PublicWeddingInvitationContent() {
   const groomFamily = [wedding.setup.partnerOneMother, wedding.setup.partnerOneFather].filter(Boolean).join(" & ");
   const brideFamily = [wedding.setup.partnerTwoMother, wedding.setup.partnerTwoFather].filter(Boolean).join(" & ");
   const photoInvitation = wedding.setup.invitationDesign === "photo-envelope";
-  const updatesUrl = activeInviteToken
-    ? `/events/${wedding.slug}/updates?guest=${encodeURIComponent(activeInviteToken)}`
-    : `/events/${wedding.slug}/updates`;
+  const feedUrl = `/events/${wedding.slug}/social`;
 
   return (
     <WeddingEnvelope enabled={wedding.eventType === "Wedding"} brideName={wedding.setup.brideName} groomName={wedding.setup.groomName}>
@@ -743,15 +741,15 @@ function PublicWeddingInvitationContent() {
               )}
             </div>
 
-            <InvitationUpdatesPrompt signedIn={Boolean(user)} canViewUpdates={Boolean(viewerAccess?.canViewUpdates)} updatesUrl={updatesUrl} onSignIn={() => openAuthModal({
+            <InvitationUpdatesPrompt signedIn={Boolean(user)} canViewUpdates={Boolean(viewerAccess?.canViewUpdates)} updatesUrl={feedUrl} onSignIn={() => openAuthModal({
               title: "Stay close to the celebration",
               subtitle: personalizedGuest?.claimedByOther
                 ? "Sign in with the same Google account used to claim this personal invitation."
-                : "Sign in for more details and updates on this invitation. Viewing the invitation and responding to RSVP do not require sign-in.",
+                : "Sign in to open the celebration feed with announcements, moments and photos. Viewing the invitation and responding to RSVP do not require sign-in.",
               claimInviteToken: activeInviteToken,
               prefillName: guestName,
               prefillEmail: guestEmail,
-              onSuccess: () => { router.push(updatesUrl); },
+              onSuccess: () => { router.push(feedUrl); },
             })}/>
 
             {/* Keep deferred spaces out of the invitation and RSVP journey. */}

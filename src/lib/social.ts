@@ -1,5 +1,7 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { getWeddingAccess } from "./db";
+import { whatsappConfig } from "./whatsapp";
 import {
   normalizeGuestGroup,
   SocialReactionId,
@@ -19,13 +21,48 @@ const EMPTY_REACTIONS: Record<SocialReactionId, number> = {
   sparkles: 0,
 };
 
+export class WhatsAppNumberRequiredError extends Error {
+  constructor() {
+    super("WHATSAPP_NUMBER_REQUIRED");
+    this.name = "WhatsAppNumberRequiredError";
+  }
+}
+
+export interface HubPostOptions {
+  subEventId?: string | null;
+  status?: "approved" | "pending" | "any";
+  includePendingMine?: boolean;
+  subEvents?: { id: string; name: string }[];
+}
+
 export async function formatSocialPosts(
   weddingId: string,
   space: "social" | "family",
-  viewerUserId: string
+  viewerUserId: string,
+  options?: HubPostOptions
 ): Promise<SocialPostDTO[]> {
+  const where: Prisma.SocialPostWhereInput = { weddingId, space };
+  if (space === "social") {
+    if (options?.status === "pending") {
+      where.status = "pending";
+    } else if (options?.status !== "any") {
+      where.OR = [
+        { status: "approved" },
+        ...(options?.includePendingMine
+          ? [{ status: "pending", authorUserId: viewerUserId }]
+          : []),
+      ];
+    }
+  }
+  if (options?.subEventId !== undefined) {
+    where.subEventId = options.subEventId;
+  }
+  const subEventNames = new Map(
+    (options?.subEvents || []).map((s) => [s.id, s.name])
+  );
+
   const rows = await prisma.socialPost.findMany({
-    where: { weddingId, space },
+    where,
     include: {
       author: { select: { name: true, avatarUrl: true } },
       comments: {
@@ -55,12 +92,18 @@ export async function formatSocialPosts(
       authorName: p.author.name,
       authorAvatarUrl: p.author.avatarUrl,
       space: p.space === "family" ? "family" : "social",
-      kind: (["moment", "wish", "plan", "photo"].includes(p.kind)
+      kind: (["moment", "wish", "plan", "photo", "announcement"].includes(p.kind)
         ? p.kind
         : "moment") as SocialPostDTO["kind"],
       content: p.content,
       mediaAssetId: p.mediaAssetId,
       isPinned: p.isPinned,
+      status: (["pending", "approved", "rejected"].includes(p.status)
+        ? p.status
+        : "approved") as SocialPostDTO["status"],
+      subEventId: p.subEventId ?? null,
+      subEventName: p.subEventId ? subEventNames.get(p.subEventId) || null : null,
+      sourceUpdateId: p.sourceUpdateId ?? null,
       createdAt: p.createdAt.toISOString(),
       reactions: counts,
       myReactions: mine,
@@ -79,13 +122,17 @@ export async function formatSocialPosts(
 
 export async function getSocialHubData(
   weddingIdOrSlug: string,
-  userId: string
+  userId: string,
+  options?: { subEventId?: string | null }
 ): Promise<{
   wedding: WeddingDTO;
   detailedRole: string;
   canManage: boolean;
   canAccessFamily: boolean;
   posts: SocialPostDTO[];
+  pendingPosts: SocialPostDTO[];
+  subEvents: { id: string; name: string }[];
+  broadcast: { templateConfigured: boolean; recipientCount: number } | null;
   attendees: PlannedGuestAttendanceDTO[];
   photos: SharedPhotoDTO[];
   stats: {
@@ -103,9 +150,31 @@ export async function getSocialHubData(
     );
   }
 
+  if (!access.canManage) {
+    const viewer = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { whatsappPhone: true },
+    });
+    if (!viewer?.whatsappPhone) throw new WhatsAppNumberRequiredError();
+  }
+
   const weddingId = access.wedding.id;
-  const [posts, guestRows, photoRows] = await Promise.all([
-    formatSocialPosts(weddingId, "social", userId),
+  const subEvents = access.wedding.setup.subEvents.map((s) => ({
+    id: s.id,
+    name: s.name,
+  }));
+  const [posts, pendingPosts, guestRows, photoRows] = await Promise.all([
+    formatSocialPosts(weddingId, "social", userId, {
+      subEventId: options?.subEventId,
+      includePendingMine: true,
+      subEvents,
+    }),
+    access.canManage
+      ? formatSocialPosts(weddingId, "social", userId, {
+          status: "pending",
+          subEvents,
+        })
+      : Promise.resolve<SocialPostDTO[]>([]),
     prisma.guest.findMany({
       where: { weddingId, rsvpStatus: { in: ["yes", "maybe"] } },
       orderBy: [{ plannedArrival: "asc" }, { name: "asc" }],
@@ -160,12 +229,36 @@ export async function getSocialHubData(
     createdAt: p.createdAt.toISOString(),
   }));
 
+  let broadcast: {
+    templateConfigured: boolean;
+    recipientCount: number;
+  } | null = null;
+  if (access.canManage) {
+    const config = whatsappConfig();
+    const rows = await prisma.guest.findMany({
+      where: { weddingId },
+      select: {
+        phone: true,
+        linkedUser: { select: { whatsappPhone: true } },
+      },
+    });
+    broadcast = {
+      templateConfigured: !config.missing.length && config.updateTemplateValid,
+      recipientCount: rows.filter(
+        (g) => Boolean(g.phone || g.linkedUser?.whatsappPhone)
+      ).length,
+    };
+  }
+
   return {
     wedding: access.wedding,
     detailedRole: access.detailedRole,
     canManage: access.canManage,
     canAccessFamily: access.canAccessFamily,
     posts,
+    pendingPosts,
+    subEvents,
+    broadcast,
     attendees,
     photos,
     stats,
@@ -179,6 +272,7 @@ export async function createSocialPost(params: {
   kind?: "moment" | "wish" | "plan" | "photo";
   content: string;
   mediaAssetId?: string | null;
+  subEventId?: string | null;
 }): Promise<SocialPostDTO> {
   const access = await getWeddingAccess(
     params.weddingIdOrSlug,
@@ -191,6 +285,23 @@ export async function createSocialPost(params: {
   if (params.space === "social" && !access.canAccessSocial) {
     throw new Error("Forbidden: Verified guest access required.");
   }
+  if (params.space === "social" && !access.canManage) {
+    const viewer = await prisma.user.findUnique({
+      where: { id: params.authorUserId },
+      select: { whatsappPhone: true },
+    });
+    if (!viewer?.whatsappPhone) throw new WhatsAppNumberRequiredError();
+  }
+
+  let subEventId: string | null = null;
+  if (params.subEventId) {
+    if (!access.wedding.setup.subEvents.some((s) => s.id === params.subEventId)) {
+      throw new Error("Selected celebration was not found for this event.");
+    }
+    subEventId = params.subEventId;
+  }
+  const status: SocialPostDTO["status"] =
+    params.space === "social" && !access.canManage ? "pending" : "approved";
 
   const content = params.content.trim().slice(0, 2000);
   if (!content && !params.mediaAssetId) {
@@ -221,6 +332,8 @@ export async function createSocialPost(params: {
       kind,
       content: content || "Shared a celebration moment",
       mediaAssetId: verifiedAssetId,
+      status,
+      subEventId,
     },
     include: { author: { select: { name: true, avatarUrl: true } } },
   });
@@ -236,11 +349,43 @@ export async function createSocialPost(params: {
     content: created.content,
     mediaAssetId: created.mediaAssetId,
     isPinned: created.isPinned,
+    status,
+    subEventId,
+    subEventName: subEventId
+      ? access.wedding.setup.subEvents.find((s) => s.id === subEventId)?.name || null
+      : null,
+    sourceUpdateId: null,
     createdAt: created.createdAt.toISOString(),
     reactions: { ...EMPTY_REACTIONS },
     myReactions: [],
     comments: [],
   };
+}
+
+export async function moderateSocialPost(params: {
+  weddingIdOrSlug: string;
+  postId: string;
+  actorUserId: string;
+  decision: "approve" | "reject";
+}): Promise<void> {
+  const access = await getWeddingAccess(
+    params.weddingIdOrSlug,
+    params.actorUserId
+  );
+  if (!access.wedding) throw new Error("Celebration not found.");
+  if (!access.canManage) {
+    throw new Error("Forbidden: Only event organizers can moderate posts.");
+  }
+
+  const post = await prisma.socialPost.findFirst({
+    where: { id: params.postId, weddingId: access.wedding.id, space: "social" },
+  });
+  if (!post) throw new Error("Post not found.");
+
+  await prisma.socialPost.update({
+    where: { id: post.id },
+    data: { status: params.decision === "approve" ? "approved" : "rejected" },
+  });
 }
 
 export async function addSocialComment(params: {
@@ -264,6 +409,17 @@ export async function addSocialComment(params: {
   }
   if (post.space === "social" && !access.canAccessSocial) {
     throw new Error("Forbidden: Verified guest access required.");
+  }
+  if (
+    post.space === "social" &&
+    post.status !== "approved" &&
+    !access.canManage &&
+    post.authorUserId !== params.authorUserId
+  ) {
+    throw new Error("Post not found.");
+  }
+  if (post.status === "rejected" && !access.canManage) {
+    throw new Error("Post not found.");
   }
 
   const content = params.content.trim().slice(0, 1000);
@@ -299,6 +455,17 @@ export async function toggleSocialReaction(params: {
   }
   if (post.space === "social" && !access.canAccessSocial) {
     throw new Error("Forbidden: Verified guest access required.");
+  }
+  if (
+    post.space === "social" &&
+    post.status !== "approved" &&
+    !access.canManage &&
+    post.authorUserId !== params.userId
+  ) {
+    throw new Error("Post not found.");
+  }
+  if (post.status === "rejected" && !access.canManage) {
+    throw new Error("Post not found.");
   }
 
   const existing = await prisma.socialReaction.findUnique({

@@ -9,6 +9,7 @@ import {
   trackAnalyticsEvent,
 } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
+import { broadcastEventUpdate } from "@/lib/whatsapp-updates";
 import { UpdateCategory } from "@/lib/types";
 
 export async function GET(
@@ -109,10 +110,12 @@ export async function POST(
 
   try {
     const body = await req.json();
-    const { textContent, category, isPinned } = body as {
+    const { textContent, category, isPinned, subEventId, notifyWhatsApp } = body as {
       textContent?: string;
       category?: UpdateCategory;
       isPinned?: boolean;
+      subEventId?: string | null;
+      notifyWhatsApp?: boolean;
     };
 
     const update = await createEventUpdate({
@@ -121,9 +124,20 @@ export async function POST(
       textContent: textContent || "",
       category,
       isPinned,
+      subEventId: subEventId ?? null,
     });
 
-    return NextResponse.json({ update }, { status: 201 });
+    const broadcast = notifyWhatsApp === true
+      ? await broadcastEventUpdate({ wedding: access.wedding, update }).catch((error) => {
+          console.error("[Memorica updates] WhatsApp broadcast failed.", {
+            updateId: update.id,
+            code: error && typeof error === "object" && "code" in error ? (error as { code?: string }).code : "unavailable",
+          });
+          return { status: "skipped" as const, reason: "error" as const };
+        })
+      : { status: "not_requested" as const };
+
+    return NextResponse.json({ update, broadcast }, { status: 201 });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to publish update.";
@@ -153,11 +167,12 @@ export async function PATCH(
 
   try {
     const body = await req.json();
-    const { updateId, textContent, category, isPinned } = body as {
+    const { updateId, textContent, category, isPinned, subEventId } = body as {
       updateId: string;
       textContent?: string;
       category?: UpdateCategory;
       isPinned?: boolean;
+      subEventId?: string | null;
     };
 
     const update = await editEventUpdate({
@@ -167,6 +182,7 @@ export async function PATCH(
       textContent,
       category,
       isPinned,
+      subEventId,
     });
 
     return NextResponse.json({ update });

@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Ellipsis,
   House,
+  MessagesSquare,
   Settings2,
   Share2,
   ShieldCheck,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 
 export type HostTab =
+  | "feed"
   | "setup"
   | "guests"
   | "share"
@@ -28,6 +30,7 @@ export type HostTab =
   | "analytics";
 
 const MORE_TABS: HostTab[] = [
+  "setup",
   "team",
   "overview",
   "analytics",
@@ -53,7 +56,7 @@ export default function MobileEventNav({
       <nav aria-label="Event navigation" className="mobile-event-nav sm:hidden">
         {(
           [
-            { id: "setup", label: "Setup", icon: ClipboardList, needsReady: false },
+            { id: "feed", label: "Feed", icon: MessagesSquare, needsReady: false },
             { id: "guests", label: "Guests & Invitations", icon: Users, needsReady: true },
             { id: "share", label: "Cards", icon: Share2, needsReady: false },
 
@@ -98,6 +101,10 @@ export default function MobileEventNav({
             <X size={18} />
           </button>
         </div>
+        <button type="button" onClick={() => select("setup")} className="more-option">
+          <ClipboardList size={20} />
+          Setup
+        </button>
         <button type="button" onClick={() => select("team")} className="more-option">
           <ShieldCheck size={20} />
           Co-admin access

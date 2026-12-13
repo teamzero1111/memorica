@@ -5,13 +5,37 @@ import {
   createSocialPost,
   deleteSocialPost,
   getSocialHubData,
+  moderateSocialPost,
   toggleSocialReaction,
+  WhatsAppNumberRequiredError,
 } from "@/lib/social";
 
 export const dynamic = "force-dynamic";
 
+function hubErrorResponse(err: unknown) {
+  if (err instanceof WhatsAppNumberRequiredError) {
+    return NextResponse.json(
+      {
+        error: "Add your WhatsApp number to view the celebration feed.",
+        code: "WHATSAPP_NUMBER_REQUIRED",
+      },
+      { status: 403 }
+    );
+  }
+  const message = err instanceof Error ? err.message : "Unable to load celebration page.";
+  const status = message.startsWith("Access denied")
+    ? 403
+    : message.includes("not found")
+    ? 404
+    : 400;
+  return NextResponse.json(
+    { error: message, code: status === 403 ? "FORBIDDEN_NOT_INVITED" : undefined },
+    { status }
+  );
+}
+
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: { id: string } }
 ) {
   const user = await getAuthenticatedUserFromCookies();
@@ -22,19 +46,17 @@ export async function GET(
     );
   }
   try {
-    const data = await getSocialHubData(params.id, user.id);
+    const rawSubEvent = req.nextUrl.searchParams.get("subEventId");
+    const subEventId =
+      rawSubEvent === null || rawSubEvent === "all"
+        ? undefined
+        : rawSubEvent === "overall"
+        ? null
+        : rawSubEvent;
+    const data = await getSocialHubData(params.id, user.id, { subEventId });
     return NextResponse.json(data);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unable to load celebration page.";
-    const status = message.startsWith("Access denied")
-      ? 403
-      : message.includes("not found")
-      ? 404
-      : 400;
-    return NextResponse.json(
-      { error: message, code: status === 403 ? "FORBIDDEN_NOT_INVITED" : undefined },
-      { status }
-    );
+    return hubErrorResponse(err);
   }
 }
 
@@ -46,6 +68,7 @@ export async function POST(
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const body = await req.json();
+    let pendingSubmission = false;
     if (body.action === "comment") {
       await addSocialComment({
         weddingIdOrSlug: params.id,
@@ -60,19 +83,37 @@ export async function POST(
         userId: user.id,
         emoji: String(body.emoji || ""),
       });
+    } else if (body.action === "moderate") {
+      await moderateSocialPost({
+        weddingIdOrSlug: params.id,
+        postId: String(body.postId || ""),
+        actorUserId: user.id,
+        decision: body.decision === "reject" ? "reject" : "approve",
+      });
     } else {
-      await createSocialPost({
+      const created = await createSocialPost({
         weddingIdOrSlug: params.id,
         authorUserId: user.id,
         space: "social",
         kind: body.kind,
         content: String(body.content || ""),
         mediaAssetId: body.mediaAssetId || null,
+        subEventId: body.subEventId || null,
       });
+      pendingSubmission = created.status === "pending";
     }
     const data = await getSocialHubData(params.id, user.id);
-    return NextResponse.json(data, { status: 201 });
+    return NextResponse.json({ ...data, pendingSubmission }, { status: 201 });
   } catch (err) {
+    if (err instanceof WhatsAppNumberRequiredError) {
+      return NextResponse.json(
+        {
+          error: "Add your WhatsApp number to post in the celebration feed.",
+          code: "WHATSAPP_NUMBER_REQUIRED",
+        },
+        { status: 403 }
+      );
+    }
     const message = err instanceof Error ? err.message : "Unable to update social feed.";
     return NextResponse.json(
       { error: message },
@@ -97,7 +138,6 @@ export async function DELETE(
     const data = await getSocialHubData(params.id, user.id);
     return NextResponse.json(data);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unable to remove post.";
-    return NextResponse.json({ error: message }, { status: 400 });
+    return hubErrorResponse(err);
   }
 }

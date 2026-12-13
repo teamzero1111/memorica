@@ -5,6 +5,7 @@ export interface UserDTO {
   name: string;
   email: string | null;
   phone: string | null;
+  whatsappPhone: string | null;
   avatarUrl: string | null;
   googleSub: string | null;
   accountStatus: AccountStatus;
@@ -148,6 +149,7 @@ export interface EventUpdateDTO {
   category: UpdateCategory;
   isPinned: boolean;
   publicationStatus: PublicationStatus;
+  subEventId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -164,7 +166,8 @@ export type AnalyticsEventType =
   | "rsvp_submitted"
   | "guest_registration_completed"
   | "event_update_published"
-  | "guest_viewed_updates";
+  | "guest_viewed_updates"
+  | "whatsapp_number_saved";
 
 export interface AnalyticsEventDTO {
   id: string;
@@ -215,10 +218,14 @@ export interface SocialPostDTO {
   authorName: string;
   authorAvatarUrl: string | null;
   space: "social" | "family";
-  kind: "moment" | "wish" | "plan" | "photo";
+  kind: "moment" | "wish" | "plan" | "photo" | "announcement";
   content: string;
   mediaAssetId: string | null;
   isPinned: boolean;
+  status: "pending" | "approved" | "rejected";
+  subEventId: string | null;
+  subEventName: string | null;
+  sourceUpdateId: string | null;
   createdAt: string;
   reactions: Record<SocialReactionId, number>;
   myReactions: SocialReactionId[];
