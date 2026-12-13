@@ -89,8 +89,9 @@ async function buildUserDashboardSummary(userId: string) {
   for (const g of allGuests) {
     if (
       g.linkedUserId === user.id ||
-      (user.email && emailsMatch(g.email, user.email)) ||
-      (user.phone && phonesMatch(g.phone, user.phone))
+      (!g.linkedUserId &&
+        ((user.email && emailsMatch(g.email, user.email)) ||
+          (user.phone && phonesMatch(g.phone, user.phone))))
     ) {
       matchedGuestWeddingIds.add(g.weddingId);
     }
@@ -119,8 +120,9 @@ async function buildUserDashboardSummary(userId: string) {
     const guestRecord = w.guests.find(
       (g) =>
         g.linkedUserId === user.id ||
-        (user.email && emailsMatch(g.email, user.email)) ||
-        (user.phone && phonesMatch(g.phone, user.phone))
+        (!g.linkedUserId &&
+          ((user.email && emailsMatch(g.email, user.email)) ||
+            (user.phone && phonesMatch(g.phone, user.phone))))
     );
     const mem = membershipByWedding.get(w.id);
     const isCloseFamily = mem?.role === "close_family";

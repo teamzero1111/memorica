@@ -46,6 +46,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Unlink,
   UserPlus,
   Users,
   X,
@@ -318,6 +319,40 @@ export default function HostWeddingWorkspacePage() {
       await loadWorkspace();
       await refreshAuth();
       showToast("info", `Removed ${guestName} from the guest list.`);
+    }
+  };
+
+  const handleResetGuestClaim = async (guestId: string, guestName: string) => {
+    if (!wedding) return;
+    const confirmed = window.confirm(
+      `Reset the Google sign-in link for ${guestName}? This unlinks their Google account and revokes their guest access. They can claim the invitation again with the correct account.`
+    );
+    if (!confirmed) return;
+    try {
+      const res = await fetch(`/api/weddings/${wedding.id}/guests`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reset_guest_claim", guestId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(
+          typeof data?.error === "string"
+            ? data.error
+            : "Could not reset the sign-in link."
+        );
+      }
+      if (Array.isArray(data?.guests)) setGuests(data.guests);
+      await refreshAuth();
+      showToast(
+        "success",
+        `Reset the Google sign-in link for ${guestName}. They can now claim the invitation again.`
+      );
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Could not reset the sign-in link."
+      );
     }
   };
 
@@ -922,6 +957,12 @@ export default function HostWeddingWorkspacePage() {
                             "RSVP Submitted"}
                         </span>
 
+                        {g.linkedUserId && (
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                            Google linked
+                          </span>
+                        )}
+
                       </div>
 
                       <WhatsAppDeliveryStatus deliveries={whatsappDelivery.deliveries.filter(delivery => delivery.guestId === g.id)}/>
@@ -951,6 +992,16 @@ export default function HostWeddingWorkspacePage() {
 
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {g.linkedUserId && (
+                        <button
+                          type="button"
+                          onClick={() => handleResetGuestClaim(g.id, g.name)}
+                          className="rounded-lg border border-stone-200 p-1.5 text-stone-400 hover:bg-amber-50 hover:text-amber-700 hover:border-amber-200"
+                          title="Reset Google sign-in link"
+                        >
+                          <Unlink className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleDeleteGuest(g.id, g.name)}

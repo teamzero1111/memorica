@@ -7,6 +7,7 @@ import {
   addGuestsToWedding,
   getWeddingAccess,
   mapGuestToDTO,
+  resetGuestInvitationClaim,
   resolveGuestConflict,
   trackAnalyticsEvent,
 } from "@/lib/db";
@@ -257,6 +258,27 @@ export async function PATCH(
       orderBy: { createdAt: "desc" },
       });
       return NextResponse.json({ guests: rows.map(mapGuestToDTO) });
+    }
+
+    if (body.action === "reset_guest_claim") {
+      const { guestId } = body as { guestId?: string };
+      if (!guestId) {
+        return NextResponse.json({ error: "Guest ID is required." }, { status: 400 });
+      }
+      const guest = await resetGuestInvitationClaim({
+        weddingId,
+        actorUserId: user.id,
+        guestId,
+      });
+      const rows = await prisma.guest.findMany({
+        where: { weddingId },
+        include: { addedBy: { select: { name: true } } },
+        orderBy: { createdAt: "desc" },
+      });
+      return NextResponse.json({
+        guests: rows.map(mapGuestToDTO),
+        resetGuestId: guest.id,
+      });
     }
 
     if (body.action === "delete_guest") {

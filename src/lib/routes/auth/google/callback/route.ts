@@ -16,9 +16,11 @@ export async function GET(req: NextRequest) {
     const userRes = await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:`Bearer ${token.access_token}`},signal:AbortSignal.timeout(15000),cache:"no-store"});
     if (!userRes.ok) throw new Error("Google sign-in failed.");
     const profile = verifiedGoogleProfile(await userRes.json());
-    const {user} = await upsertVerifiedUser({...profile,claimInviteToken:flow.claimInviteToken || undefined});
+    const {user,claimStatus} = await upsertVerifiedUser({...profile,claimInviteToken:flow.claimInviteToken || undefined});
     const {rawToken,expiresAt} = await createDatabaseSession(user.id);
-    response = NextResponse.redirect(new URL(flow.returnTo,origin));
+    const destination = new URL(flow.returnTo,origin);
+    if (claimStatus === "already_claimed_by_other") destination.searchParams.set("invite_claim","already_claimed");
+    response = NextResponse.redirect(destination);
     response.cookies.set(SESSION_COOKIE_NAME,rawToken,{httpOnly:true,secure:req.nextUrl.protocol === "https:",sameSite:"lax",path:"/",expires:expiresAt});
   } catch { response = NextResponse.redirect(new URL("/login?error=oauth_failed",origin)); }
   response.cookies.set(GOOGLE_FLOW_COOKIE,"",{httpOnly:true,secure:req.nextUrl.protocol === "https:",sameSite:"lax",path:"/api/auth/google",maxAge:0});

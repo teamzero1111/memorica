@@ -218,14 +218,36 @@ export async function trackAnalyticsEvent(params: {
   return mapAnalyticsToDTO(created);
 }
 
+export type InviteClaimStatus = "linked" | "already_claimed_by_other";
+
+export interface GuestLinkResult {
+  newlyLinkedWeddings: string[];
+  claimStatus: InviteClaimStatus | null;
+}
+
+export class InviteClaimConflictError extends Error {
+  readonly code = "invite_claimed";
+
+  constructor(
+    message = "This personal invitation is already linked to another Google account. Sign in with the account used to claim it, or ask the host to reset the invitation link."
+  ) {
+    super(message);
+    this.name = "InviteClaimConflictError";
+  }
+}
+
 /**
  * Links an authenticated User to any matching Guest records across all weddings
  * by verified email, verified phone, or claimed inviteToken (FR-05 & FR-06).
+ *
+ * A personal invitation can only be claimed once: the first verified account to
+ * claim it (via the invite token or a matching verified email/phone) binds the
+ * guest record. Later sign-ins from other accounts never overwrite that binding.
  */
 export async function linkUserToMatchingGuestRecords(
   user: User,
   claimInviteToken?: string
-): Promise<string[]> {
+): Promise<GuestLinkResult> {
   const allCandidateGuests = await prisma.guest.findMany({
     where: {
       OR: [
@@ -237,6 +259,7 @@ export async function linkUserToMatchingGuestRecords(
   });
 
   const newlyLinkedWeddings: string[] = [];
+  let claimStatus: InviteClaimStatus | null = null;
 
   for (const guest of allCandidateGuests) {
     const matchedByToken =
@@ -252,14 +275,26 @@ export async function linkUserToMatchingGuestRecords(
 
     const wasAlreadyLinked = guest.linkedUserId === user.id;
 
-    await prisma.guest.update({
-      where: { id: guest.id },
+    // Atomic first-claim-wins: only link if the guest is still unclaimed or
+    // already belongs to this same account.
+    const claim = await prisma.guest.updateMany({
+      where: {
+        id: guest.id,
+        OR: [{ linkedUserId: null }, { linkedUserId: user.id }],
+      },
       data: {
         linkedUserId: user.id,
         email: guest.email || user.email,
         phone: guest.phone || user.phone,
       },
     });
+
+    if (claim.count === 0) {
+      if (matchedByToken) claimStatus = "already_claimed_by_other";
+      continue;
+    }
+
+    if (matchedByToken) claimStatus = "linked";
 
     await prisma.eventMembership.upsert({
       where: {
@@ -350,7 +385,7 @@ export async function linkUserToMatchingGuestRecords(
     }
   }
 
-  return newlyLinkedWeddings;
+  return { newlyLinkedWeddings, claimStatus };
 }
 
 /**
@@ -363,7 +398,11 @@ export async function upsertVerifiedUser(params: {
   googleSub?: string | null;
   avatarUrl?: string | null;
   claimInviteToken?: string;
-}): Promise<{ user: UserDTO; newlyLinkedWeddings: string[] }> {
+}): Promise<{
+  user: UserDTO;
+  newlyLinkedWeddings: string[];
+  claimStatus: InviteClaimStatus | null;
+}> {
   const cleanEmail = normalizeEmail(params.email);
   const cleanPhone = normalizePhone(params.phone);
 
@@ -442,14 +481,13 @@ export async function upsertVerifiedUser(params: {
     });
   }
 
-  const newlyLinkedWeddings = await linkUserToMatchingGuestRecords(
-    user,
-    params.claimInviteToken
-  );
+  const { newlyLinkedWeddings, claimStatus } =
+    await linkUserToMatchingGuestRecords(user, params.claimInviteToken);
 
   return {
     user: mapUserToDTO(user),
     newlyLinkedWeddings,
+    claimStatus,
   };
 }
 
@@ -582,22 +620,32 @@ export async function getWeddingAccess(
     where: { weddingId: wedding.id },
   });
 
-  const matchingGuest = weddingGuests.find(
-    (g) =>
-      g.linkedUserId === user.id ||
-      (user.email && emailsMatch(g.email, user.email)) ||
-      (user.phone && phonesMatch(g.phone, user.phone))
-  );
+  // A guest record belongs to exactly one verified account once claimed.
+  // Match the caller's own guest first, then only unclaimed guests by contact.
+  const ownGuest = weddingGuests.find((g) => g.linkedUserId === user.id);
+  const unclaimedContactGuest = ownGuest
+    ? undefined
+    : weddingGuests.find(
+        (g) =>
+          !g.linkedUserId &&
+          ((user.email && emailsMatch(g.email, user.email)) ||
+            (user.phone && phonesMatch(g.phone, user.phone)))
+      );
+  let matchingGuest = ownGuest || unclaimedContactGuest;
+
+  if (matchingGuest && matchingGuest.linkedUserId !== user.id) {
+    const claim = await prisma.guest.updateMany({
+      where: { id: matchingGuest.id, linkedUserId: null },
+      data: { linkedUserId: user.id },
+    });
+    if (claim.count === 0) matchingGuest = undefined;
+  }
 
   if (
     (membership && membership.membershipStatus === "active") ||
     matchingGuest
   ) {
     if (matchingGuest && matchingGuest.linkedUserId !== user.id) {
-      await prisma.guest.update({
-        where: { id: matchingGuest.id },
-        data: { linkedUserId: user.id },
-      });
       membership = await prisma.eventMembership.upsert({
         where: {
           weddingId_userId: {
@@ -639,7 +687,12 @@ export async function getWeddingAccess(
       canAccessFamily: isCoAdmin || isCloseFamily,
       canAccessSocial: true,
       canViewUpdates: true,
-      guestRecord: matchingGuest ? mapGuestToDTO(matchingGuest) : undefined,
+      guestRecord: matchingGuest
+        ? mapGuestToDTO({
+            ...matchingGuest,
+            linkedUserId: matchingGuest.linkedUserId || user.id,
+          })
+        : undefined,
     };
   }
 
@@ -1196,6 +1249,15 @@ export async function submitGuestRsvp(params: {
     );
   }
 
+  // Personal invitation links are single-owner. Once claimed, only the same
+  // verified account may submit or update an RSVP through that link.
+  if (
+    targetGuest?.linkedUserId &&
+    targetGuest.linkedUserId !== params.authenticatedUserId
+  ) {
+    throw new InviteClaimConflictError();
+  }
+
   const emailMatch = cleanEmail
     ? weddingGuests.find((g) => emailsMatch(g.email, cleanEmail))
     : undefined;
@@ -1267,13 +1329,28 @@ export async function submitGuestRsvp(params: {
           rsvpUpdatedAt: now,
           invitationStatus: "responded",
           ...plannedFields,
-          ...(params.authenticatedUserId
+          ...(params.authenticatedUserId &&
+          (!matched.linkedUserId ||
+            matched.linkedUserId === params.authenticatedUserId)
             ? { linkedUserId: params.authenticatedUserId }
             : {}),
         },
       });
     }
   } else if (targetGuest) {
+    if (params.authenticatedUserId) {
+      const claimed = await prisma.guest.updateMany({
+        where: {
+          id: targetGuest.id,
+          OR: [
+            { linkedUserId: null },
+            { linkedUserId: params.authenticatedUserId },
+          ],
+        },
+        data: { linkedUserId: params.authenticatedUserId },
+      });
+      if (claimed.count === 0) throw new InviteClaimConflictError();
+    }
     updatedGuest = await prisma.guest.update({
       where: { id: targetGuest.id },
       data: {
@@ -1285,9 +1362,6 @@ export async function submitGuestRsvp(params: {
         rsvpUpdatedAt: now,
         invitationStatus: "responded",
         ...plannedFields,
-        ...(params.authenticatedUserId
-          ? { linkedUserId: params.authenticatedUserId }
-          : {}),
       },
     });
   } else {
@@ -1314,7 +1388,11 @@ export async function submitGuestRsvp(params: {
     });
   }
 
-  if (params.authenticatedUserId) {
+  if (
+    params.authenticatedUserId &&
+    (!updatedGuest.linkedUserId ||
+      updatedGuest.linkedUserId === params.authenticatedUserId)
+  ) {
     await prisma.eventMembership.upsert({
       where: {
         weddingId_userId: {
@@ -1351,6 +1429,43 @@ export async function submitGuestRsvp(params: {
     guest: mapGuestToDTO(updatedGuest),
     resolutionType,
   };
+}
+
+/**
+ * Releases a personal invitation claim so it can be claimed again by the
+ * guest's correct Google account. Revokes guest-role memberships that were
+ * created through that claim; organizer roles are left untouched.
+ */
+export async function resetGuestInvitationClaim(params: {
+  weddingId: string;
+  actorUserId: string;
+  guestId: string;
+}): Promise<GuestDTO> {
+  await assertCanManageWedding(
+    params.weddingId,
+    params.actorUserId,
+    "Only the event owner or a co-admin can reset this invitation link."
+  );
+
+  const guest = await prisma.guest.findFirst({
+    where: { id: params.guestId, weddingId: params.weddingId },
+  });
+  if (!guest) throw new Error("Guest not found.");
+
+  const updated = await prisma.guest.update({
+    where: { id: guest.id },
+    data: { linkedUserId: null },
+  });
+
+  await prisma.eventMembership.deleteMany({
+    where: {
+      weddingId: params.weddingId,
+      linkedGuestId: guest.id,
+      role: "guest",
+    },
+  });
+
+  return mapGuestToDTO(updated);
 }
 
 /**

@@ -5,6 +5,7 @@ import {
 } from "@/lib/auth";
 import {
   getWeddingAccess,
+  InviteClaimConflictError,
   mapGuestToDTO,
   mapWeddingToDTO,
   submitGuestRsvp,
@@ -57,6 +58,11 @@ export async function GET(
     ? mapGuestToDTO(matchedGuestRow)
     : access.guestRecord || null;
 
+  const claimedByOther = Boolean(
+    matchedGuestDTO?.linkedUserId &&
+      matchedGuestDTO.linkedUserId !== currentUser?.id
+  );
+
   const choices = invitationOptions(mapWeddingToDTO(wedding));
   const requestedKey = req.nextUrl.searchParams.get("invitation") || matchedGuestDTO?.invitationKey;
   const selected = requestedKey ? choices.find(o => o.key === requestedKey) : choices[0];
@@ -105,8 +111,8 @@ export async function GET(
       ? {
           id: matchedGuestDTO.id,
           name: matchedGuestDTO.name,
-          email: matchedGuestDTO.email || "",
-          phone: matchedGuestDTO.phone || "",
+          email: claimedByOther ? "" : matchedGuestDTO.email || "",
+          phone: claimedByOther ? "" : matchedGuestDTO.phone || "",
           inviteToken: matchedGuestDTO.inviteToken,
           rsvpStatus: matchedGuestDTO.rsvpStatus,
           rsvpNote: matchedGuestDTO.rsvpNote || "",
@@ -116,6 +122,10 @@ export async function GET(
           plannedDeparture: matchedGuestDTO.plannedDeparture,
           sharePlannedDates: matchedGuestDTO.sharePlannedDates,
           isLinkedToUser: Boolean(matchedGuestDTO.linkedUserId),
+          isClaimedByViewer: Boolean(
+            currentUser && matchedGuestDTO.linkedUserId === currentUser.id
+          ),
+          claimedByOther,
         }
       : null,
     viewerAccess: {
@@ -199,6 +209,12 @@ export async function POST(
       resolutionType: result.resolutionType,
     });
   } catch (err) {
+    if (err instanceof InviteClaimConflictError) {
+      return NextResponse.json(
+        { error: err.message, code: err.code },
+        { status: 409 }
+      );
+    }
     const message =
       err instanceof Error ? err.message : "Failed to submit RSVP.";
     return NextResponse.json({ error: message }, { status: 400 });

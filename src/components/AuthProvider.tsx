@@ -146,8 +146,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               <div className="flex items-start gap-2.5 rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
                 <div>
-                  Verifying your account will automatically link your RSVP and
-                  unlock live wedding updates.
+                  Use the same Google account every time. The first verified
+                  account to sign in from this personal invitation link claims
+                  it and unlocks live updates.
                 </div>
               </div>
             )}
