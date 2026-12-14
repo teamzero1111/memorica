@@ -1,11 +1,11 @@
 import type { InvitedWeddingSummary } from "./auth-status";
 import { missingEventDetails } from "./event-setup";
 
-/** Only ready, unanswered invitations need an automatic post-sign-in prompt. */
-export function pendingRsvpEvents(events: InvitedWeddingSummary[], preferredSlug?: string) {
+/** Automatic prompts skip answered invitations; a deliberate RSVP can review one. */
+export function pendingRsvpEvents(events: InvitedWeddingSummary[], preferredSlug?: string, confirmRequested = false) {
   const seen = new Set<string>();
   return events.filter(event => {
-    if (seen.has(event.id) || event.myRsvpStatus !== "pending" || missingEventDetails(event).length) return false;
+    if (seen.has(event.id) || (event.myRsvpStatus !== "pending" && !(confirmRequested && event.slug === preferredSlug)) || missingEventDetails(event).length) return false;
     seen.add(event.id);
     return true;
   }).sort((a, b) => Number(b.slug === preferredSlug) - Number(a.slug === preferredSlug));

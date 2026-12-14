@@ -19,7 +19,7 @@ export interface RsvpGuest {
 
 export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, canViewUpdates, canManage = false, onSaved, preview = false, confirmAfterSignIn = false, inPrompt = false }: {
   slug: string; invitationKey: string; inviteToken?: string; guest: RsvpGuest | null; revealed?: boolean;
-  canViewUpdates: boolean; canManage?: boolean; onSaved: () => Promise<void>;
+  canViewUpdates: boolean; canManage?: boolean; onSaved: (response?: Response) => Promise<void>;
   preview?: boolean; confirmAfterSignIn?: boolean;
   inPrompt?: boolean;
 }) {
@@ -94,7 +94,7 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
       }
       try { sessionStorage.removeItem(draftKey); } catch { /* Storage is optional. */ }
       setSaved(true); setConfirming(false);
-      await auth.refreshAuth(); await onSaved();
+      await auth.refreshAuth(); await onSaved(response);
       if (response === "yes" && !canManage && !inPrompt) router.push("/?view=invited");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not save your RSVP."); }
     finally { setBusy(false); }

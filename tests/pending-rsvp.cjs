@@ -43,6 +43,14 @@ function load(file){
   assert.equal(data.invitedWeddings.length,6,"Managed events remain outside the guest RSVP queue");
   let pending=pendingRsvpEvents(data.invitedWeddings);
   assert.equal(pending.length,2,"Prompt only ready pending invitations; Yes, No and Maybe count as completed");
+  for (const index of [2,3,4]) {
+   const requested=pendingRsvpEvents(data.invitedWeddings,events[index].slug,true);
+   assert.equal(requested[0].id,events[index].id,"A deliberate RSVP return reviews the requested event even when it already has an answer");
+   assert.equal(requested.length,3,"Only the explicitly requested answered event joins the pending queue");
+  }
+  assert.equal(pendingRsvpEvents(data.invitedWeddings,events[5].slug,true).length,2,"An explicit return cannot enable RSVP for an incomplete event");
+  assert(!pendingRsvpEvents(data.invitedWeddings,events[6].slug,true).some(event=>event.id===events[6].id),"An organizer's managed event is never put in the guest RSVP flow");
+
   assert.equal((await prisma.guest.findFirst({where:{weddingId:events[0].id}})).linkedUserId,guest.id,"Verified Google email identifies an invitation even when signing in from the dashboard");
   assert.equal(pendingRsvpEvents([...pending,pending[0]]).length,2,"Duplicate rows do not create duplicate questions");
   assert.equal(pendingRsvpEvents(data.invitedWeddings,events[1].slug)[0].id,events[1].id,"The invitation just opened takes priority");
@@ -53,6 +61,7 @@ function load(file){
    assert.equal(response.status,200);
   }
   data=await (await auth.GET()).json();assert.equal(pendingRsvpEvents(data.invitedWeddings).length,0,"Once all invitations are answered there is no automatic RSVP popup");
+  assert.equal(pendingRsvpEvents(data.invitedWeddings,events[0].slug,true).length,1,"Even with no pending invitations, the explicit post-sign-in response must be confirmed");
   response=await invitation.POST(new NextRequest("https://memorica.example/api/invite/"+events[0].slug,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rsvpStatus:"yes",arrivalLater:true})}),{params:{slug:events[0].slug}});
   assert.equal(response.status,200,"Previously answered RSVP can still be changed from the event");
   data=await (await auth.GET()).json();assert.equal(pendingRsvpEvents(data.invitedWeddings).length,0);
