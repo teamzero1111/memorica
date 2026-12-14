@@ -10,7 +10,6 @@ export default function WhatsAppNumberGate({ forceOpen = false, onClose }: { for
   const { user, refreshAuth, signOut } = useAuth();
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
-  const [optIn, setOptIn] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -20,7 +19,6 @@ export default function WhatsAppNumberGate({ forceOpen = false, onClose }: { for
     if (show) {
       setName(user?.name || "");
       setPhone(user?.whatsappPhone || user?.phone || "");
-      setOptIn(user?.whatsappUpdatesOptIn === true);
       dialog.current?.showModal();
     } else dialog.current?.close();
   }, [show, user?.id, user?.name, user?.whatsappPhone, user?.phone, user?.whatsappUpdatesOptIn]);
@@ -31,7 +29,7 @@ export default function WhatsAppNumberGate({ forceOpen = false, onClose }: { for
     try {
       const res = await fetch("/api/auth/session", {
         method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, whatsappPhone: phone, whatsappUpdatesOptIn: optIn }),
+        body: JSON.stringify({ name, whatsappPhone: phone }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not save your details. Please try again.");
@@ -49,7 +47,7 @@ export default function WhatsAppNumberGate({ forceOpen = false, onClose }: { for
       <label className="block text-sm font-medium">Full name<input autoComplete="name" value={name} onChange={e => setName(e.target.value)} required maxLength={120} className="mt-1 min-h-11 w-full rounded-xl border border-stone-300 p-3 text-base"/></label>
       <CountryPhoneInput value={phone} onChange={setPhone} required label="WhatsApp number" disabled={submitting}/>
       <p className="text-xs text-stone-500">Use a number with WhatsApp. This saves your contact details; it does not verify number ownership.</p>
-      <label className="flex min-h-11 items-start gap-3 text-sm text-stone-600"><input type="checkbox" checked={optIn} onChange={e => setOptIn(e.target.checked)} className="mt-1 h-5 w-5 shrink-0 accent-emerald-700"/>I agree to receive RSVP confirmations and event updates from Memorica on WhatsApp. (Optional)</label>
+
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <button disabled={submitting || !name.trim() || !validPhone(phone)} className="min-h-12 w-full rounded-xl bg-emerald-800 p-3 font-semibold text-white disabled:opacity-40">{submitting ? "Saving…" : "Save & continue"}</button>
     </form>

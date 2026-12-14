@@ -1,6 +1,6 @@
 // Server-only. Never persist inbound message bodies, contacts or raw provider errors.
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { WhatsAppInvitation, WhatsAppUpdateNotification } from "@prisma/client";
+import type { WhatsAppInvitation, WhatsAppUpdateNotification, GuestApprovalNotification } from "@prisma/client";
 import { prisma } from "./prisma";
 import { applyInvitationReport } from "./whatsapp-retries";
 
@@ -84,14 +84,15 @@ export async function applyDeliveryReports(payload: unknown) {
           const notification: WhatsAppUpdateNotification | null = invitation
             ? null
             : await prisma.whatsAppUpdateNotification.findFirst({where:{OR:or}});
-          const delivery: WhatsAppInvitation | WhatsAppUpdateNotification | null = invitation || notification;
+          const approval = invitation || notification ? null : await prisma.guestApprovalNotification.findFirst({where:{OR:or}});
+          const delivery: WhatsAppInvitation | WhatsAppUpdateNotification | GuestApprovalNotification | null = invitation || notification || approval;
           if (!delivery || (attemptToken && delivery.attemptToken !== attemptToken) || (delivery.messageId && delivery.messageId !== messageId) ||
             !predecessors[reportStatus].includes(delivery.status)) break;
           const where = {id:delivery.id,status:delivery.status,messageId:delivery.messageId,attemptToken:delivery.attemptToken};
           const data = {status:reportStatus,messageId,statusAt,error:reportStatus === "failed" ? failureMessage(item.errors) : null};
           const result = invitation
             ? await prisma.whatsAppInvitation.updateMany({where,data})
-            : await prisma.whatsAppUpdateNotification.updateMany({where,data});
+            : notification ? await prisma.whatsAppUpdateNotification.updateMany({where,data}) : await prisma.guestApprovalNotification.updateMany({where,data});
           if (result.count) break;
           if (attempt === 3) throw new Error("Concurrent delivery update; retry notification.");
         }

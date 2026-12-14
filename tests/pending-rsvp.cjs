@@ -65,7 +65,7 @@ function load(file){
   response=await invitation.POST(new NextRequest("https://memorica.example/api/invite/"+events[0].slug,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rsvpStatus:"yes",arrivalLater:true})}),{params:{slug:events[0].slug}});
   assert.equal(response.status,200,"Previously answered RSVP can still be changed from the event");
   data=await (await auth.GET()).json();assert.equal(pendingRsvpEvents(data.invitedWeddings).length,0);
-  assert.equal(data.invitedWeddings.find(event=>event.id===events[0].id).canAccessSocial,true,"The Yes-only feed rule still applies");
+  assert.equal(data.invitedWeddings.find(event=>event.id===events[0].id).canAccessSocial,false,"A new Yes must still wait for host approval");
   const nextSession=await createDatabaseSession(guest.id);cookieRaw=nextSession.rawToken;
   data=await (await auth.GET()).json();assert.notEqual(rsvpPromptKey(guest.id,data.signInSession),firstKey,"A new sign-in has its own dismissal scope");
   cookieRaw=null;assert.equal((await (await auth.GET()).json()).user,null);

@@ -33,14 +33,21 @@ export async function submitSignedInRsvp(userId: string | undefined, slug: strin
       throw new Error("Choose a valid arrival date.");
     }
   }
-  return submitGuestRsvp({
+  if (body.whatsappOptIn !== undefined && typeof body.whatsappOptIn !== "boolean") throw new Error("Choose whether to receive event notifications.");
+  const event = await prisma.wedding.findFirst({ where: { OR: [{slug}, {id:slug}] }, select: { id: true } });
+  if (!event) throw new Error("Wedding invitation not found.");
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${event.id + ":" + user.id}, 0))::text`;
+    return submitGuestRsvp({
     weddingSlugOrId: slug,
     inviteToken: body.inviteToken as string | undefined,
     invitationKey: body.invitationKey as string | undefined,
     name: user.name, email: user.email, phone: user.whatsappPhone,
     authenticatedUserId: user.id, verifiedContactOnly: true,
     rsvpStatus: body.rsvpStatus as RsvpStatus,
+    whatsappOptIn: body.whatsappOptIn as boolean | undefined,
     plannedArrival: arrival || null, plannedDeparture: null,
     sharePlannedDates: attending && Boolean(arrival) && body.sharePlannedDates === true,
-  });
+    }, tx);
+  }, { timeout: 15000 });
 }

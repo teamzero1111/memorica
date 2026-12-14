@@ -9,12 +9,13 @@ import { useAuth } from "@/components/AuthProvider";
 import { validPhone } from "@/lib/contact-validation";
 import { readRsvpDraft, writeRsvpDraft } from "@/lib/rsvp-draft";
 import { rsvpReturnPath } from "@/lib/guest-rsvp-navigation";
+import { guestAccessLabel, type GuestAccessStatus } from "@/lib/guest-access";
 import type { RsvpStatus } from "@/lib/types";
 
 type Response = Exclude<RsvpStatus, "pending">;
 export interface RsvpGuest {
   id: string; name: string; inviteToken: string; rsvpStatus: RsvpStatus;
-  plannedArrival?: string | null; sharePlannedDates: boolean; claimedByOther?: boolean;
+  accessStatus?: GuestAccessStatus; whatsappApprovalOptIn?: boolean; plannedArrival?: string | null; sharePlannedDates: boolean; claimedByOther?: boolean;
 }
 
 export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, canViewUpdates, canManage = false, onSaved, preview = false, confirmAfterSignIn = false, inPrompt = false }: {
@@ -41,6 +42,8 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [saved, setSaved] = useState(false);
+  const [accessStatus,setAccessStatus] = useState<GuestAccessStatus>(guest?.accessStatus || "pending");
+  const [whatsappOptIn,setWhatsappOptIn] = useState(guest?.whatsappApprovalOptIn === true);
   const section = useRef<HTMLElement>(null);
   const guestToken = inviteToken || guest?.inviteToken;
   const profileComplete = Boolean(user?.name.trim() && validPhone(user.whatsappPhone || ""));
@@ -81,7 +84,7 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
     try {
       const res = await fetch(`/api/invite/${slug}`, {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rsvpStatus: response, inviteToken: guestToken, invitationKey,
+        body: JSON.stringify({ whatsappOptIn, rsvpStatus: response, inviteToken: guestToken, invitationKey,
           plannedArrival: response === "yes" && !datesLater ? arrival : null,
           arrivalLater: response === "yes" && datesLater,
           sharePlannedDates: response === "yes" && !datesLater && shareDates }),
@@ -93,20 +96,21 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
         throw new Error(data.error || "Could not save your RSVP. Try again.");
       }
       try { sessionStorage.removeItem(draftKey); } catch { /* Storage is optional. */ }
+      setAccessStatus(data.guest?.accessStatus || "pending");
       setSaved(true); setConfirming(false);
       await auth.refreshAuth(); await onSaved(response);
       if (response === "yes" && !canManage && !inPrompt) router.push("/?view=invited");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not save your RSVP."); }
     finally { setBusy(false); }
   }
-  const feedAllowed = canManage || (saved ? response === "yes" : canViewUpdates);
+  const feedAllowed = canManage || (saved ? response === "yes" && accessStatus === "approved" : canViewUpdates);
   const dateRequired = confirming && response === "yes" && !datesLater;
   return <section ref={section} id={inPrompt ? `rsvp-prompt-${slug}` : "rsvp"} tabIndex={-1} aria-labelledby={inPrompt ? `rsvp-prompt-heading-${slug}` : "rsvp-heading"} className="mt-5 scroll-mt-5 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 sm:p-5">
     <h2 id={inPrompt ? `rsvp-prompt-heading-${slug}` : "rsvp-heading"} className="font-serif text-2xl text-emerald-950">{saved ? "Your RSVP is saved" : confirming && user ? "Submit your RSVP" : "Will you celebrate with us?"}</h2>
     {guest?.claimedByOther ? <div className="mt-3 space-y-3 text-sm text-stone-600"><p>This invitation is linked to a Google account. Use the same account to submit or edit its RSVP.</p><button type="button" onClick={() => user ? void auth.signOut() : signIn()} className="min-h-11 font-semibold text-emerald-800 underline">{user ? "Sign out & use the invited account" : "Sign in with the invited account"}</button></div>
     : saved ? <div className="mt-3 space-y-3">
       <p role="status" className="flex items-center gap-2 text-sm text-emerald-900"><CheckCircle2 size={18}/>Response: {response === "yes" ? "Yes, attending" : response === "no" ? "No, unable to attend" : "Maybe"}</p>
-      {!feedAllowed && <p className="text-sm text-stone-600">Your invitation stays available. Confirm Yes anytime to join the wedding feed and updates.</p>}
+      {!feedAllowed && <p className="text-sm text-stone-600">{response === "yes" ? guestAccessLabel(accessStatus,response) + ". Your RSVP is saved; the host controls Wedding Circle access." : "Your invitation stays available. RSVP Yes to request Wedding Circle access."}</p>}
       <div className="flex flex-wrap gap-3">{feedAllowed && <Link href={canManage ? `/events/${slug}/social` : "/?view=invited"} className="inline-flex min-h-11 items-center rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white">{canManage ? "View wedding feed" : "My invited events"}</Link>}<button type="button" onClick={() => {setSaved(false); setConfirming(true);}} className="min-h-11 px-2 text-sm font-semibold text-emerald-800 underline">Change RSVP</button></div>
     </div>
     : <form onSubmit={submit} className="mt-4 space-y-4">
@@ -118,12 +122,14 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
         {!datesLater && <label className="flex min-h-11 items-center gap-3 text-xs text-stone-600"><input type="checkbox" checked={shareDates} onChange={e => setShareDates(e.target.checked)} className="h-5 w-5 shrink-0 accent-emerald-700"/>Let other invited guests see my arrival date</label>}
       </div>}
       {user && confirming && <>
+        {response === "yes" && <label className="flex items-start gap-3 text-xs text-stone-600"><input type="checkbox" checked={whatsappOptIn} onChange={e=>setWhatsappOptIn(e.target.checked)} className="mt-1 h-5 w-5 shrink-0 accent-emerald-700"/>I agree to receive my access approval and important updates about this event from Memorica on WhatsApp. (Optional)</label>}
         <div className="flex items-center justify-between gap-2 text-xs text-stone-500"><span className="min-w-0 break-words">Replying as {user.name}</span><button type="button" onClick={auth.editContactDetails} className="min-h-11 shrink-0 text-emerald-800 underline">Edit contact details</button></div>
         <button disabled={!response || busy || authLoading || (dateRequired && !arrival)} className="min-h-12 w-full rounded-xl bg-emerald-800 px-4 font-semibold text-white disabled:opacity-40">{busy ? "Saving…" : "Confirm RSVP"}</button>
       </>}
       {!user && <p className="text-xs text-stone-500">Choose a response to sign in. You’ll confirm it after signing in.</p>}
+      {user && !confirming && guest?.rsvpStatus === "yes" && <p className="rounded-xl bg-white p-3 text-sm text-emerald-900">{guestAccessLabel(guest.accessStatus,guest.rsvpStatus)}</p>}
       {user && !confirming && guest?.rsvpStatus && guest.rsvpStatus !== "pending" && <p className="text-xs text-stone-500">Previously saved: {guest.rsvpStatus.toUpperCase()}. Select an option to change your RSVP.</p>}
-      {!feedAllowed && <p className="text-xs text-stone-500">Only a confirmed Yes unlocks the wedding feed and updates.</p>}
+      {!feedAllowed && <p className="text-xs text-stone-500">RSVP Yes and host approval open your Wedding Circle.</p>}
       {feedAllowed && !inPrompt && <Link href={canManage ? `/events/${slug}/social` : "/?view=invited"} className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-800 underline">{canManage ? "View wedding feed" : "My invited events"}</Link>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="text-sm text-emerald-800">{notice}</p>}

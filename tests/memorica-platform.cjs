@@ -336,6 +336,9 @@ function loadTs(file) {
     });
     assert.equal(ananyaRsvp.guest.sharePlannedDates, false);
 
+    // Attendance and host admission are independent. The following social tests
+    // exercise guests the host explicitly approved.
+    await loadTs("src/lib/guest-approvals.ts").reviewGuestApprovals({eventId:wedding.id,actorId:owner.id,guestIds:[rohanRsvp.guest.id,ananyaRsvp.guest.id],decision:"approve"});
     // Server-side RBAC checks for regular guest vs outsider
     const rohanAccess = await getWeddingAccess(wedding.id, guestUser.id);
     assert.equal(rohanAccess.detailedRole, "guest");
@@ -396,7 +399,7 @@ function loadTs(file) {
     });
     assert.equal(post.status,"pending");
     await moderateSocialPost({weddingIdOrSlug:wedding.slug,postId:post.id,actorUserId:owner.id,decision:"approve"});
-    await prisma.guest.create({data:{weddingId:wedding.id,name:closeFamilyUser.name,linkedUserId:closeFamilyUser.id,inviteToken:"family-test-invite",rsvpStatus:"yes",rsvpUpdatedAt:new Date()}});
+    await prisma.guest.create({data:{weddingId:wedding.id,name:closeFamilyUser.name,linkedUserId:closeFamilyUser.id,inviteToken:"family-test-invite",accessStatus:"approved",rsvpStatus:"yes",rsvpUpdatedAt:new Date()}});
     await addSocialComment({
       weddingIdOrSlug: wedding.slug,
       postId: post.id,

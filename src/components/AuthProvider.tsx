@@ -35,7 +35,7 @@ interface AuthContextValue {
   invitedWeddings: InvitedWeddingSummary[];
   loading: boolean;
   googleOAuthConfigured: boolean | null;
-  refreshAuth: () => Promise<void>;
+  refreshAuth: (quiet?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   openAuthModal: (options?: AuthModalOptions) => void;
   closeAuthModal: () => void;
@@ -64,8 +64,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const authDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (modalOpen) authDialog.current?.showModal(); }, [modalOpen]);
 
-  const refreshAuth = useCallback(async () => {
-    setLoading(true);
+  const refreshAuth = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setAuthError("");
     try {
       const status = await loadAuthStatus();
@@ -88,13 +88,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAuthError("We couldn’t load your account. Please try again.");
       }
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     refreshAuth();
   }, [refreshAuth]);
+  const awaitingAccess = invitedWeddings.some(event => event.myRsvpStatus === "yes" && event.myAccessStatus === "pending");
+  useEffect(()=>{
+    if (!user) return;
+    const refresh=()=>{if(!document.hidden)void refreshAuth(true);};
+    window.addEventListener("focus",refresh);
+    document.addEventListener("visibilitychange",refresh);
+    const timer=awaitingAccess?setInterval(refresh,15000):null;
+    return()=>{window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);if(timer)clearInterval(timer);};
+  },[user?.id,awaitingAccess,refreshAuth]);
+
 
   const signOut = useCallback(async () => {
     if (typeof window !== "undefined") {
@@ -168,7 +178,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 <div>
                   Use the same Google account every time. The first verified
                   account to sign in from this personal invitation link claims
-                  it. Confirm Yes in your RSVP to unlock wedding updates.
+                  it. Confirm Yes in your RSVP to request Wedding Circle access.
                 </div>
               </div>
             )}

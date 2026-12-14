@@ -48,6 +48,8 @@ function load(file){
     assert.equal(response.partySize,1,"Guest-count input is ignored"); assert.equal(response.plannedArrival.slice(0,10),"2027-02-14"); assert.equal(response.plannedDeparture,null,"Departure input is ignored");
     assert.notEqual(response.id,unrelated.id,"No phone matching at the RSVP boundary");
     assert.equal((await prisma.guest.findUnique({where:{id:unrelated.id}})).rsvpStatus,"pending");
+    assert.equal((await getWeddingAccess(event.id,user.id)).canViewUpdates,false,"A new Yes waits for host approval");
+    await load("src/lib/guest-approvals.ts").reviewGuestApprovals({eventId:event.id,actorId:owner.id,guestIds:[response.id],decision:"approve"});
     assert.equal((await getWeddingAccess(event.id,user.id)).canViewUpdates,true);
     await prisma.guest.update({where:{id:response.id},data:{partySize:4,rsvpNote:"Keep historical notes"}});
     const maybe=await post({rsvpStatus:"maybe",plannedArrival:"2027-02-14",plannedDeparture:"2027-02-15"});

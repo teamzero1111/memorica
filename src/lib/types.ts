@@ -118,6 +118,9 @@ export interface GuestDTO {
   inviteToken: string;
   invitationStatus: InvitationStatus;
   rsvpStatus: RsvpStatus;
+  accessStatus: import("./guest-access").GuestAccessStatus;
+  accessRequestedAt: string | null;
+  whatsappApprovalOptIn: boolean;
   rsvpNote: string | null;
   rsvpUpdatedAt: string | null;
   plannedArrival: string | null;

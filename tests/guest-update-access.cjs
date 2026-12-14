@@ -40,7 +40,7 @@ function load(file){
   for(const [key,status,optIn] of [["yes","yes",true],["maybe","maybe",true],["no","no",true],["pending","pending",true],["unconsented","yes",false],["coadmin","no",true],["race","yes",true],["optout","yes",true]]){
    const phone="+9198765432"+String(index++).padStart(2,"0");
    const user=await prisma.user.create({data:{name:key,email:key+"@access.example.com",googleSub:"access-"+key,whatsappPhone:phone,whatsappConsentAt:optIn?new Date():null}});
-   const guest=await prisma.guest.create({data:{weddingId:event.id,name:key,phone,linkedUserId:user.id,inviteToken:"access-"+key,rsvpStatus:status,rsvpUpdatedAt:status==="pending"?null:new Date()}});
+   const guest=await prisma.guest.create({data:{weddingId:event.id,name:key,phone,linkedUserId:user.id,inviteToken:"access-"+key,rsvpStatus:status,accessStatus:"approved",rsvpUpdatedAt:status==="pending"?null:new Date()}});
    await prisma.eventMembership.create({data:{weddingId:event.id,userId:user.id,role:key==="coadmin"?"co_admin":"guest",membershipStatus:"active",linkedGuestId:guest.id}});
    people[key]={user,guest};
   }

@@ -162,7 +162,7 @@ export async function getSocialHubData(
   if (!access.wedding) throw new Error("Celebration not found.");
   if (!access.canAccessSocial) {
     throw new Error(
-      "Access denied: Confirm Yes in your invitation to open the wedding feed and updates. Organizers retain their access."
+      "Access denied: RSVP Yes and host approval are required to open Wedding Circle. Organizers retain their access."
     );
   }
 
@@ -188,7 +188,7 @@ export async function getSocialHubData(
         })
       : Promise.resolve<SocialPostDTO[]>([]),
     prisma.guest.findMany({
-      where: { weddingId, rsvpStatus: { in: ["yes", "maybe"] } },
+      where: { weddingId, rsvpStatus: { in: ["yes", "maybe"] }, ...(!access.canManage ? {accessStatus:"approved"} : {}) },
       orderBy: [{ plannedArrival: "asc" }, { name: "asc" }],
     }),
     prisma.sharedPhoto.findMany({

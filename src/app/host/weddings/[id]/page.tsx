@@ -3,6 +3,8 @@ import { isVisibleHostTab } from "@/lib/event-navigation";
 import { guestInvitationStage } from "@/lib/guest-invitation-stage";
 import MobileEventNav, { HostTab } from "@/components/MobileEventNav";
 import ContactImport from "@/components/guests/ContactImport";
+import GuestJoiningRequests from "@/components/guests/GuestJoiningRequests";
+import ShareEventLink from "@/components/guests/ShareEventLink";
 import GuestInvitationActions from "@/components/GuestInvitationActions";
 import { useWhatsAppDeliveryStatus, WhatsAppDeliveryStatus } from "@/components/guests/WhatsAppDeliveryStatus";
 import ChatBot from "@/components/ChatBot";
@@ -138,8 +140,8 @@ export default function HostWeddingWorkspacePage() {
   >("remaining");
   useEffect(() => { setSelectedGuestIds([]); }, [rsvpFilter, guestSearch, organizerFilter]);
 
-  const loadWorkspace = useCallback(async () => {
-    setLoading(true);
+  const loadWorkspace = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setAccessError(null);
     try {
       const res = await fetch(`/api/weddings/${params.id}`, {
@@ -647,6 +649,7 @@ export default function HostWeddingWorkspacePage() {
         </div>
       </div>
 
+      {!missingEventDetails(wedding).length && <GuestJoiningRequests eventId={wedding.id} onChanged={async()=>{await loadWorkspace(true);await refreshAuth(true);}}/>}
       <div ref={tabContentRef} className="scroll-mt-20 space-y-5">
       {activeTab === "feed" && <CelebrationSocialHub slugOrId={wedding.id} embedded onPendingCountChange={setPendingFeedCount} />}
       {activeTab === "setup" && <EventSetupForm key={wedding.id} wedding={wedding} onNext={() => setActiveTab("share")} onInvite={() => setActiveTab("guests")} onSaved={syncUpdatedWedding} />}
@@ -655,6 +658,7 @@ export default function HostWeddingWorkspacePage() {
       {/* TAB 1: GUEST LIST & CONTACT IMPORT */}
       {activeTab === "guests" && !missingEventDetails(wedding).length && (
         <div className="space-y-6">
+          <ShareEventLink slug={wedding.slug} title={wedding.eventTitle}/>
           <InviteProgressTracker
             guests={scopedGuests}
             onQuickFilterRemaining={() => setRsvpFilter("remaining")}

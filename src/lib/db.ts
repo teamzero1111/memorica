@@ -4,7 +4,7 @@ import { accountGuest, canViewCelebration } from "./guest-access";
 import { parseEventSetup, normalizeEventSetup, EVENT_TYPES, missingEventDetails, validateSubEventDates, invitationOptions } from "./event-setup";
 import { normalizeEventMood, normalizeGuestGroup } from "./format";
 import crypto from "crypto";
-import { Guest, Wedding, User, EventUpdate, AnalyticsEvent } from "@prisma/client";
+import { Guest, Wedding, User, EventUpdate, AnalyticsEvent, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import {
   AccountStatus,
@@ -125,6 +125,9 @@ export function mapGuestToDTO(g: Guest & { addedBy?: { name: string } | null }):
     inviteToken: g.inviteToken,
     invitationStatus: g.invitationStatus as InvitationStatus,
     rsvpStatus: g.rsvpStatus as RsvpStatus,
+    accessStatus: g.accessStatus as GuestDTO["accessStatus"],
+    accessRequestedAt: g.accessRequestedAt?.toISOString() || null,
+    whatsappApprovalOptIn: Boolean(g.whatsappConsentAt && g.whatsappConsentPhone === g.phone),
     rsvpNote: g.rsvpNote,
     rsvpUpdatedAt: g.rsvpUpdatedAt ? g.rsvpUpdatedAt.toISOString() : null,
     plannedArrival: g.plannedArrival ? g.plannedArrival.toISOString() : null,
@@ -316,7 +319,6 @@ export async function linkUserToMatchingGuestRecords(
         linkedGuestId: guest.id,
       },
       update: {
-        membershipStatus: "active",
         linkedGuestId: guest.id,
       },
     });
@@ -677,7 +679,7 @@ export async function getWeddingAccess(
     const rawRole = membership?.membershipStatus === "active" ? membership.role : "guest";
     const isCoAdmin = rawRole === "co_admin" || rawRole === "host";
     const isCloseFamily = rawRole === "close_family";
-    const celebrationAccess = canViewCelebration(isCoAdmin, matchingGuest?.rsvpStatus);
+    const celebrationAccess = canViewCelebration(isCoAdmin, matchingGuest?.rsvpStatus, membership?.membershipStatus === "revoked" ? "revoked" : matchingGuest?.accessStatus);
     const detailedRole: EventAccessRole = isCoAdmin
       ? "co_admin"
       : isCloseFamily
@@ -1181,7 +1183,8 @@ export async function submitGuestRsvp(params: {
   sharePlannedDates?: boolean;
   authenticatedUserId?: string | null;
   verifiedContactOnly?: boolean;
-}): Promise<{
+  whatsappOptIn?: boolean;
+}, client: Prisma.TransactionClient = prisma): Promise<{
   guest: GuestDTO;
   resolutionType: "updated_existing" | "created_new" | "flagged_conflict";
 }> {
@@ -1230,7 +1233,7 @@ export async function submitGuestRsvp(params: {
     );
   }
 
-  const wedding = await prisma.wedding.findFirst({
+  const wedding = await client.wedding.findFirst({
     where: {
       OR: [{ slug: params.weddingSlugOrId }, { id: params.weddingSlugOrId }],
     },
@@ -1244,7 +1247,7 @@ export async function submitGuestRsvp(params: {
   const choices = invitationOptions(mapWeddingToDTO(wedding));
   if (params.invitationKey && !choices.some(o => o.key === params.invitationKey)) throw new Error("Choose an available invitation.");
 
-  const weddingGuests = await prisma.guest.findMany({
+  const weddingGuests = await client.guest.findMany({
     where: { weddingId: wedding.id },
   });
 
@@ -1253,9 +1256,8 @@ export async function submitGuestRsvp(params: {
     : undefined;
 
   if (!targetGuest && params.authenticatedUserId) {
-    targetGuest = weddingGuests.find(
-      (g) => g.linkedUserId === params.authenticatedUserId
-    );
+    const member = await client.eventMembership.findUnique({ where: { weddingId_userId: { weddingId: wedding.id, userId: params.authenticatedUserId } } });
+    targetGuest = accountGuest(weddingGuests, params.authenticatedUserId, member?.linkedGuestId);
   }
 
   // Personal invitation links are single-owner. Once claimed, only the same
@@ -1312,7 +1314,7 @@ export async function submitGuestRsvp(params: {
     emailMatch.id !== phoneMatch.id
   ) {
     resolutionType = "flagged_conflict";
-    updatedGuest = await prisma.guest.update({
+    updatedGuest = await client.guest.update({
       where: { id: emailMatch.id },
       data: {
         hasConflict: true,
@@ -1338,7 +1340,7 @@ export async function submitGuestRsvp(params: {
 
     if (isUnverifiedDifferentPerson) {
       resolutionType = "flagged_conflict";
-      updatedGuest = await prisma.guest.update({
+      updatedGuest = await client.guest.update({
         where: { id: matched.id },
         data: {
           hasConflict: true,
@@ -1351,7 +1353,7 @@ export async function submitGuestRsvp(params: {
         },
       });
     } else {
-      updatedGuest = await prisma.guest.update({
+      updatedGuest = await client.guest.update({
         where: { id: matched.id },
         data: {
           name: cleanName,
@@ -1372,7 +1374,7 @@ export async function submitGuestRsvp(params: {
     }
   } else if (targetGuest) {
     if (params.authenticatedUserId) {
-      const claimed = await prisma.guest.updateMany({
+      const claimed = await client.guest.updateMany({
         where: {
           id: targetGuest.id,
           OR: [
@@ -1384,7 +1386,7 @@ export async function submitGuestRsvp(params: {
       });
       if (claimed.count === 0) throw new InviteClaimConflictError();
     }
-    updatedGuest = await prisma.guest.update({
+    updatedGuest = await client.guest.update({
       where: { id: targetGuest.id },
       data: {
         name: cleanName,
@@ -1399,7 +1401,7 @@ export async function submitGuestRsvp(params: {
     });
   } else {
     resolutionType = "created_new";
-    updatedGuest = await prisma.guest.create({
+    updatedGuest = await client.guest.create({
       data: {
         weddingId: wedding.id,
         name: cleanName,
@@ -1421,12 +1423,19 @@ export async function submitGuestRsvp(params: {
     });
   }
 
+  // Attendance does not approve access. A withdrawn Yes stops the pending
+  // request; a previous explicit decline/revocation remains in force.
+  updatedGuest = await client.guest.update({ where: { id: updatedGuest.id }, data: {
+    accessRequestedAt: params.rsvpStatus === "yes" && updatedGuest.accessStatus === "pending" ? updatedGuest.accessRequestedAt || now : null,
+    ...(params.whatsappOptIn !== undefined ? { whatsappConsentAt: params.whatsappOptIn ? now : null, whatsappConsentPhone: params.whatsappOptIn ? cleanPhone : null } : {}),
+  } });
+
   if (
     params.authenticatedUserId &&
     (!updatedGuest.linkedUserId ||
       updatedGuest.linkedUserId === params.authenticatedUserId)
   ) {
-    await prisma.eventMembership.upsert({
+    await client.eventMembership.upsert({
       where: {
         weddingId_userId: {
           weddingId: wedding.id,
@@ -1441,22 +1450,16 @@ export async function submitGuestRsvp(params: {
         linkedGuestId: updatedGuest.id,
       },
       update: {
-        membershipStatus: "active",
         linkedGuestId: updatedGuest.id,
       },
     });
   }
 
-  await trackAnalyticsEvent({
-    weddingId: wedding.id,
-    eventType: "rsvp_submitted",
-    actorRole: "guest",
+  await client.analyticsEvent.create({ data: {
+    weddingId: wedding.id, eventType: "rsvp_submitted", actorRole: "guest",
     summary: `Guest submitted RSVP response: ${params.rsvpStatus.toUpperCase()}`,
-    metadata: {
-      rsvpStatus: params.rsvpStatus,
-      resolutionType,
-    },
-  });
+    metadataJson: JSON.stringify({ rsvpStatus: params.rsvpStatus, resolutionType }),
+  } });
 
   return {
     guest: mapGuestToDTO(updatedGuest),
@@ -1487,7 +1490,7 @@ export async function resetGuestInvitationClaim(params: {
 
   const updated = await prisma.guest.update({
     where: { id: guest.id },
-    data: { linkedUserId: null },
+    data: { linkedUserId: null, accessStatus:"pending", accessRequestedAt:null, accessReviewedAt:null, accessReviewedByUserId:null, whatsappConsentAt:null, whatsappConsentPhone:null, approvalVersion:{increment:1} },
   });
 
   await prisma.eventMembership.deleteMany({
@@ -1644,14 +1647,14 @@ export async function saveUserWhatsAppNumber(userId: string, rawPhone: string, o
 
   const updated = await prisma.user.update({
     where: { id: userId },
-    data: { whatsappPhone: phone, ...(options.name?.trim() ? { name: options.name.trim().slice(0, 120) } : {}), ...(options.optIn !== undefined ? { whatsappConsentAt: options.optIn ? new Date() : null } : {}) },
+    data: { whatsappPhone: phone, ...(existing.whatsappPhone !== phone ? { whatsappConsentAt: null } : {}), ...(options.name?.trim() ? { name: options.name.trim().slice(0, 120) } : {}), ...(options.optIn !== undefined ? { whatsappConsentAt: options.optIn ? new Date() : null } : {}) },
   });
 
   // A self-declared communication number never proves ownership of a guest record.
   await linkUserToMatchingGuestRecords(updated);
   await prisma.guest.updateMany({
     where: { linkedUserId: userId },
-    data: { phone },
+    data: { phone, ...(existing.whatsappPhone !== phone ? { whatsappConsentAt: null, whatsappConsentPhone: null } : {}) },
   });
 
   await trackAnalyticsEvent({

@@ -21,6 +21,7 @@ export interface InvitedWeddingSummary extends WeddingDTO {
   canAccessFamily?: boolean;
   canAccessSocial?: boolean;
   myRsvpStatus: RsvpStatus;
+  myAccessStatus?: import("./guest-access").GuestAccessStatus;
   myInviteToken?: string;
   myInvitationKey?: string;
   updatesCount: number;

@@ -69,7 +69,7 @@ export async function sendWhatsAppSample(phone:string, transport:typeof fetch = 
   if (!config.token || !/^\d+$/.test(config.phoneNumberId) || !/^v\d+\.0$/.test(config.version)) throw new WhatsAppSendError("Configure the Meta token and test sender first.");
   return sendPayload({messaging_product:"whatsapp",to:normalized.slice(1),type:"template",template:{name:"hello_world",language:{code:"en_US"}}},config,transport);
 }
-async function sendPayload(payload:unknown,config:ReturnType<typeof whatsappConfig>,transport:typeof fetch) {
+export async function sendPayload(payload:unknown,config:{token:string;version:string;phoneNumberId:string},transport:typeof fetch) {
   let response: Response;
   try {
     response = await transport(`https://graph.facebook.com/${config.version}/${config.phoneNumberId}/messages`, {
@@ -84,7 +84,7 @@ async function sendPayload(payload:unknown,config:ReturnType<typeof whatsappConf
       190:"The Meta access token has expired or is invalid. Update the local configuration.",
       131030:"This number is not an allowed Meta test recipient. Add and verify it in Meta’s test setup.",
       132001:"The invitation template or language is unavailable. Check its approval in Meta.",
-      132000:"The template parameters do not match. Use the documented three-variable invitation template.",
+      132000:"The message parameters do not match the approved template. Check its body and button fields.",
       131047:"Meta requires an approved template for this invitation.",
       130429:"WhatsApp is rate limited. Please wait before trying again.",
     };

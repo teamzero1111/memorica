@@ -11,7 +11,7 @@ import { pendingRsvpEvents, rsvpPromptKey } from "@/lib/pending-rsvp";
 import GuestRsvp from "./GuestRsvp";
 import type { InvitedWeddingSummary } from "@/lib/auth-status";
 
-type PromptEvent = Pick<InvitedWeddingSummary, "id" | "slug" | "eventTitle" | "date" | "endDate" | "venue" | "setup" | "myInvitationKey" | "myInviteToken" | "myRsvpStatus">;
+type PromptEvent = Pick<InvitedWeddingSummary, "id" | "slug" | "eventTitle" | "date" | "endDate" | "venue" | "setup" | "myInvitationKey" | "myInviteToken" | "myRsvpStatus" | "myAccessStatus">;
 
 export default function PendingRsvpPrompt({ signInSession, suspended }: { signInSession: string | null; suspended: boolean }) {
   const { user, invitedWeddings, hostedWeddings, loading } = useAuth();
@@ -51,7 +51,7 @@ export default function PendingRsvpPrompt({ signInSession, suspended }: { signIn
         const res = await fetch(`/api/invite/${encodeURIComponent(requestedSlug)}?${new URLSearchParams({invitation: requestedInvitation})}`, { credentials: "same-origin", cache: "no-store", signal: controller.signal });
         const data = await res.json();
         if (!res.ok || controller.signal.aborted || data.viewerAccess.canManage || data.personalizedGuest?.claimedByOther) return;
-        setPublicEvent({ ...data.wedding, myInvitationKey: data.wedding.selectedInvitationKey, myInviteToken: data.personalizedGuest?.inviteToken, myRsvpStatus: data.personalizedGuest?.rsvpStatus || "pending" });
+        setPublicEvent({ ...data.wedding, myInvitationKey: data.wedding.selectedInvitationKey, myInviteToken: data.personalizedGuest?.inviteToken, myRsvpStatus: data.personalizedGuest?.rsvpStatus || "pending", myAccessStatus: data.personalizedGuest?.accessStatus || "pending" });
       } catch { /* An unavailable public invitation must not block the dashboard. */ }
     })();
     return () => controller.abort();

@@ -28,13 +28,13 @@ async function buildUserDashboardSummary(userId: string) {
   // Claim any pending Co-Admin / Close Family role invites on session load
   await linkUserToMatchingGuestRecords(user);
 
-  const activeMemberships = await prisma.eventMembership.findMany({
+  const allMemberships = await prisma.eventMembership.findMany({
     where: {
       userId: user.id,
-      membershipStatus: "active",
     },
   });
 
+  const activeMemberships = allMemberships.filter(member=>member.membershipStatus === "active");
   const coAdminWeddingIds = activeMemberships
     .filter((m) => m.role === "co_admin" || m.role === "host")
     .map((m) => m.weddingId);
@@ -78,7 +78,7 @@ async function buildUserDashboardSummary(userId: string) {
   });
 
   const membershipByWedding = new Map(
-    activeMemberships.map((m) => [m.weddingId, m])
+    allMemberships.map((m) => [m.weddingId, m])
   );
 
   const allGuests = await prisma.guest.findMany();
@@ -127,22 +127,24 @@ async function buildUserDashboardSummary(userId: string) {
           ((user.email && emailsMatch(g.email, user.email)) ||
             (user.phone && phonesMatch(g.phone, user.phone))))
     );
-    const isCloseFamily = mem?.role === "close_family";
+    const isCloseFamily = mem?.role === "close_family" && mem.membershipStatus === "active";
+    const accessStatus = mem?.membershipStatus === "revoked" ? "revoked" : guestRecord?.accessStatus || "pending";
     return {
       ...mapWeddingToDTO(w),
       myRole: (isCloseFamily ? "close_family" : "guest") as
         | "close_family"
         | "guest",
-      canAccessFamily: isCloseFamily && canViewCelebration(false, guestRecord?.rsvpStatus),
-      canAccessSocial: canViewCelebration(false, guestRecord?.rsvpStatus),
+      canAccessFamily: isCloseFamily && canViewCelebration(false, guestRecord?.rsvpStatus, accessStatus),
+      canAccessSocial: canViewCelebration(false, guestRecord?.rsvpStatus, accessStatus),
       myRsvpStatus: (guestRecord?.rsvpStatus || "pending") as
         | "pending"
         | "yes"
         | "no"
         | "maybe",
+      myAccessStatus: accessStatus,
       myInviteToken: guestRecord?.inviteToken,
       myInvitationKey: guestRecord?.invitationKey || "overall",
-      updatesCount: canViewCelebration(false, guestRecord?.rsvpStatus) ? w.updates.length : 0,
+      updatesCount: canViewCelebration(false, guestRecord?.rsvpStatus, accessStatus) ? w.updates.length : 0,
     };
   });
 

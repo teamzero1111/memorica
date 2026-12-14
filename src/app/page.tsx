@@ -1,5 +1,6 @@
 "use client";
 
+import { guestAccessLabel } from "@/lib/guest-access";
 import { DEFERRED_EVENT_FEATURES_ENABLED } from "@/lib/event-navigation";
 import { AVAILABLE_EVENT_TYPES, missingEventDetails } from "@/lib/event-setup";
 import { formatCountdownLabel } from "@/lib/format";
@@ -730,7 +731,7 @@ export default function HomePage() {
                   >
                     Invitation &amp; RSVP
                   </Link>
-                  {!w.canAccessSocial && <p className="w-full text-xs text-stone-500">Confirm Yes in Invitation &amp; RSVP to unlock the wedding feed and updates.</p>}
+                  <p className="w-full text-xs text-stone-500">{guestAccessLabel(w.myAccessStatus,w.myRsvpStatus)}</p>
 
                 </div>
               </article>

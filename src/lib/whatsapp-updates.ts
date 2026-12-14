@@ -30,16 +30,17 @@ const SEND_CONCURRENCY = 5;
 export async function getEligibleUpdateRecipients(wedding: Pick<WeddingDTO, "id" | "ownerUserId">, guestId?: string) {
   const [guests, memberships, preferences] = await Promise.all([
     prisma.guest.findMany({
-      where: { weddingId: wedding.id, linkedUser: { is: { accountStatus: "verified", whatsappConsentAt: { not: null } } } },
-      select: { id: true, name: true, phone: true, linkedUserId: true, rsvpStatus: true, rsvpUpdatedAt: true, linkedUser: { select: { whatsappPhone: true, whatsappConsentAt: true } } },
+      where: { weddingId: wedding.id, linkedUser: { is: { accountStatus: "verified",  } } },
+      select: { id: true, name: true, phone: true, linkedUserId: true, rsvpStatus: true, accessStatus:true, accessRequestedAt:true, accessReviewedAt:true, whatsappConsentAt:true, whatsappConsentPhone:true, rsvpUpdatedAt: true, linkedUser: { select: { whatsappPhone: true, whatsappConsentAt: true } } },
     }),
-    prisma.eventMembership.findMany({ where: { weddingId: wedding.id, membershipStatus: "active" }, select: { userId: true, role: true, linkedGuestId: true } }),
+    prisma.eventMembership.findMany({ where: { weddingId: wedding.id }, select: { userId: true, role: true, membershipStatus:true, linkedGuestId: true } }),
     prisma.whatsAppRecipientState.findMany({ where: { senderPhoneNumberId: whatsappConfig().phoneNumberId, optedOut: true }, select: { recipient: true } }),
   ]);
-  const organizers = new Set([wedding.ownerUserId, ...memberships.filter(row => ["co_admin", "host"].includes(row.role)).map(row => row.userId)]);
+  const organizers = new Set([wedding.ownerUserId, ...memberships.filter(row => row.membershipStatus === "active" && ["co_admin", "host"].includes(row.role)).map(row => row.userId)]);
   const optedOut = new Set(preferences.map(row => row.recipient));
-  return guests.filter(guest => (!guestId || guest.id === guestId) && guest.id === accountGuest(guests, guest.linkedUserId!, memberships.find(row => row.userId === guest.linkedUserId)?.linkedGuestId)?.id && canViewCelebration(Boolean(guest.linkedUserId && organizers.has(guest.linkedUserId)), guest.rsvpStatus))
-    .map(guest => ({ guestId: guest.id, name: guest.name, phone: guest.linkedUser?.whatsappPhone || guest.phone, consentAt: guest.linkedUser!.whatsappConsentAt! }))
+  return guests.filter(guest => (!guestId || guest.id === guestId) && guest.id === accountGuest(guests, guest.linkedUserId!, memberships.find(row => row.userId === guest.linkedUserId)?.linkedGuestId)?.id && canViewCelebration(Boolean(guest.linkedUserId && organizers.has(guest.linkedUserId)), guest.rsvpStatus, memberships.find(row=>row.userId===guest.linkedUserId)?.membershipStatus === "revoked" ? "revoked" : guest.accessStatus))
+    .filter(guest => (guest.whatsappConsentAt && guest.whatsappConsentPhone === guest.linkedUser?.whatsappPhone) || (!guest.accessRequestedAt && !guest.accessReviewedAt && guest.linkedUser?.whatsappConsentAt))
+    .map(guest => ({ guestId: guest.id, name: guest.name, phone: guest.linkedUser?.whatsappPhone || guest.phone, consentAt: guest.whatsappConsentAt || guest.linkedUser!.whatsappConsentAt! }))
     .flatMap(guest => {
       try { const phone = validateIdentifier(guest.phone || "", "phone"); return optedOut.has(phone) ? [] : [{ ...guest, phone }]; }
       catch { return []; }

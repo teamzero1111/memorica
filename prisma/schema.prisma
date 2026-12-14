@@ -102,6 +102,7 @@ model Wedding {
 }
 
 model Guest {
+  approvalNotifications GuestApprovalNotification[]
   whatsappInvitations WhatsAppInvitation[]
   whatsappUpdateNotifications WhatsAppUpdateNotification[]
   invitationKey            String    @default("overall")
@@ -116,6 +117,13 @@ model Guest {
   inviteToken              String    @unique @default(cuid())
   invitationStatus         String    @default("not_shared") // "not_shared" | "link_shared" | "opened" | "responded"
   rsvpStatus               String    @default("pending")    // "pending" | "yes" | "no" | "maybe"
+  accessStatus             String    @default("pending") // pending | approved | declined | revoked
+  accessRequestedAt        DateTime?
+  accessReviewedAt         DateTime?
+  accessReviewedByUserId   String?
+  approvalVersion          Int       @default(0)
+  whatsappConsentAt        DateTime?
+  whatsappConsentPhone     String?
   rsvpNote                 String?
   rsvpUpdatedAt            DateTime?
   plannedArrival           DateTime?
@@ -142,6 +150,29 @@ model Guest {
   @@index([weddingId, phone])
   @@index([linkedUserId])
   @@index([weddingId, addedByUserId])
+  @@index([weddingId, accessStatus, rsvpStatus])
+}
+
+model GuestApprovalNotification {
+  id                 String   @id @default(cuid())
+  guestId            String
+  guest              Guest    @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  approvalVersion    Int
+  recipient          String
+  consentAt          DateTime
+  senderPhoneNumberId String
+  templateName       String
+  templateLanguage   String
+  status             String   @default("queued")
+  messageId          String?  @unique
+  attemptToken       String?  @unique
+  statusAt           DateTime?
+  error              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([guestId, approvalVersion])
+  @@index([status, createdAt])
 }
 
 model EventUpdate {
