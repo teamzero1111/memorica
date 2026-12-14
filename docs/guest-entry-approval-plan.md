@@ -1,6 +1,6 @@
 # Common invitation links and Wedding Circle approval
 
-Implemented locally on 15 December 2026 in the `teamzero1111/memorica` worktree. Not pushed or deployed.
+Implemented on 15 December 2026 in the `teamzero1111/memorica` worktree. The user authorized release to main on the same date; deployment uses the existing production workflow.
 
 ## Current journey
 
@@ -27,7 +27,7 @@ Proposed new template: `memorica_guest_access_approved`, English (US), submitted
 >
 > Your request to join {{2}} on Memorica has been approved.
 
-Button: **Open Wedding Circle**. See [the configuration contract](guest-approvals-setup.md) before submission/activation. The new template has not been submitted by this implementation. Meta determines its category and approval; no guaranteed delivery rate is assumed.
+Button: **Open Wedding Circle**. See [the configuration contract](guest-approvals-setup.md) before activation. Submitted separately in Meta on 15 December 2026 as `memorica_guest_access_approved`, English (US), template ID `1735312604682126`. The template list showed Utility / **In review** and confirmed successful submission. Sending remains disabled. Meta determines its final category and approval; no guaranteed delivery rate is assumed.
 
 ## Validation and release
 
@@ -35,4 +35,4 @@ Isolated PostgreSQL integration tests cover concurrent RSVP requests, owner/co-a
 
 Browser checks with synthetic local accounts verified common-link RSVP, pending dashboard status, host batch approval, approved dashboard navigation and Wedding Circle access, including a 390px mobile layout with no horizontal overflow. No real WhatsApp messages or emails were sent.
 
-Test locally before release. Production requires the included additive PostgreSQL migration; do not reset the database or switch providers. Push/deploy remains a separate step. Keep the parked iPhone experiment out of this release.
+Production requires the included additive PostgreSQL migration; do not reset the database or switch providers. Verify the production workflow after pushing main. Keep the parked iPhone experiment out of this release. New template sends remain disabled until approval and explicit configuration.

@@ -4,7 +4,7 @@ Guest approval works without these messaging settings. Keep approval messaging d
 
 ## Separate Meta template
 
-Create `memorica_guest_access_approved` in English (US), requesting Utility review. Do not change the existing invitation or RSVP template.
+Submitted `memorica_guest_access_approved` in English (US) on 15 December 2026 under Utility. Meta shows **In review**. Template ID: `1735312604682126`. The existing invitation and RSVP templates were not changed. Keep sending disabled until its approval and category are confirmed.
 
 Body, with positional parameters:
 

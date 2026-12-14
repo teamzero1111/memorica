@@ -85,6 +85,21 @@ Wedding invitations are sent from **Guests & Invitations** after selecting guest
 
 ## Event update broadcasts
 
+Submitted in Meta on 15 December 2026: `memorica_wedding_host_update`, English (US), ID `1470888518575211`. The list showed **Utility / In review** and successful submission. Sending has not been enabled. The generic new-post wording triggered a category mismatch recommending Marketing; the revised submission specifically concerns changed event details for a guest who confirmed attendance.
+
+Submitted body (four positional BODY values, matching the existing transport):
+
+```
+Hi {{1}}, the host has updated the event details for {{2}}, which you confirmed attending.
+
+Updated information: {{3}}
+
+View details: {{4}}
+This is a notification about your confirmed RSVP.
+```
+
+Use this only for genuine event-information changes (such as timing, venue or attendance instructions) for eligible opted-in attendees, after Meta approves the exact template/category. Do not configure it as a notification for every photo, social post or like/comment prompt. The existing explicit announcement toggle is not a content-classification gate; that scope must be enforced before any automatic posting integration is enabled. A call to action alone does not make a message Utility; see [Meta's category rules](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization).
+
 Hosts can optionally notify invited guests on WhatsApp when publishing an announcement from the celebration feed ("Also notify invited guests on WhatsApp", off by default). Broadcasts are explicit per announcement — publishing an update never sends messages unless the host confirms it, and only once an approved update template is configured via `WHATSAPP_UPDATE_TEMPLATE`. Until then, announcements still appear in the feed and the composer explains that no messages were sent.
 
 - Template contract: **four positional BODY parameters** — guest name, event title, short update text (whitespace-collapsed, truncated to 60 characters), and the celebration feed URL (`/events/<slug>/social`). No header or buttons. Suggested category: Utility.
