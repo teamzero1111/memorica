@@ -17,7 +17,7 @@ export default function InvitationContents({ event, guestName, children, topCont
       ? <RoyalInvitationHero brideName={event.setup.brideName || "Bride"} groomName={event.setup.groomName || "Groom"} guestName={guestName}/>
       : <h1 className="bg-emerald-900 p-5 text-center font-serif text-3xl text-white">{event.eventTitle}</h1>}
     <div className={styles.previewBody}>
-      {choice && <section aria-label="Invitation card">{choice.key !== "overall" && <h2 className="mb-3 text-center font-serif text-2xl text-emerald-950">{choice.title}</h2>}{!photoAlreadyInGallery && <MediaPreview asset={choice.card}/>}</section>}
+      {choice && <section aria-label="Invitation card">{choice.key !== "overall" && <h2 className="mb-3 text-center font-serif text-2xl text-emerald-950">{choice.title}</h2>}{!photoAlreadyInGallery && <MediaPreview asset={choice.card} autoPlay/>}</section>}
       <PhotoInvitationDetails event={event}/>
       <InvitationPhotoGallery setup={event.setup}/>
       {children}

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Heart, Sparkles } from "lucide-react";
 import styles from "./WeddingEnvelope.module.css";
 import type { EventMedia } from "@/lib/event-setup";
+import { InvitationPlaybackContext } from "./InvitationPlaybackContext";
 
 export function WeddingEnvelope({ brideName, groomName, enabled = true, storageKey, onReveal, children }: {
   brideName: string; groomName: string; enabled?: boolean; storageKey?: string; onReveal?: () => void; children: ReactNode;
@@ -35,10 +36,10 @@ export function WeddingEnvelope({ brideName, groomName, enabled = true, storageK
     setOpening(true);
     timer.current = setTimeout(() => setOpened(true), 900);
   }
-  if (!enabled) return <>{children}</>;
+  if (!enabled) return <InvitationPlaybackContext.Provider value>{children}</InvitationPlaybackContext.Provider>;
   const initials = `${brideName.trim().charAt(0)} & ${groomName.trim().charAt(0)}`;
   return <div className={`${styles.experience} ${!opened ? styles.sealed : ""} ${opening && !opened ? styles.opening : ""}`}>
-    <div ref={reveal} tabIndex={-1} className={styles.revealed} aria-label="Your wedding invitation" aria-hidden={!opened}>{children}</div>
+    <div ref={reveal} tabIndex={-1} className={styles.revealed} aria-label="Your wedding invitation" aria-hidden={!opened}><InvitationPlaybackContext.Provider value={opened}>{children}</InvitationPlaybackContext.Provider></div>
     {!opened && <section className={styles.cover} aria-label="A wedding invitation">
       <div className={styles.coverBrand}><Heart size={14}/><span>MEMORICA</span></div>
       <div className={styles.sealCard}>

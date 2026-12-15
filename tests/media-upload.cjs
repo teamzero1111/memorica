@@ -229,8 +229,60 @@ function makeUploadRequest(weddingId, bytes, fileName, claimedMime, scope) {
     assert.equal(publicRes.status, 200);
     assert.equal(publicRes.headers.get("content-type"), "image/jpeg");
 
+    // 11. Video uploads use detected bytes and a production-safe size limit.
+    activeAuthUser = { id: owner.id };
+    const videoRes = await upload(makeUploadRequest(wedding.id, mp4Bytes, "invitation.mp4", ""), wedding.id);
+    assert.equal(videoRes.status, 201);
+    const video = (await videoRes.json()).asset;
+    assert.equal(video.mime, "video/mp4");
+    const webmBytes = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x81, 0x00]);
+    const webmRes = await upload(makeUploadRequest(wedding.id, webmBytes, "ceremony.webm", "video/webm"), wedding.id);
+    assert.equal(webmRes.status, 201);
+    const ceremonyVideo = (await webmRes.json()).asset;
+    const oversized = Buffer.alloc(4 * 1024 * 1024 + 1);
+    mp4Bytes.copy(oversized);
+    assert.equal((await upload(makeUploadRequest(wedding.id, oversized, "spoof.jpg", "image/jpeg"), wedding.id)).status, 413);
+    assert.equal((await upload(makeUploadRequest(wedding.id, mp4Bytes, "video.mp4", "video/mp4", "photo"), wedding.id)).status, 400);
+    const movBytes = Buffer.from(mp4Bytes);
+    movBytes.write("qt  ", 8, "ascii");
+    assert.equal(detectMediaMime(movBytes), null);
+    assert.equal((await upload(makeUploadRequest(wedding.id, movBytes, "invite.mov", "video/quicktime"), wedding.id)).status, 400);
+
+    const request = range => new NextRequest(`http://localhost:3000/api/media/${video.id}`, { headers: range ? { Range: range } : {} });
+    activeAuthUser = null;
+    assert.equal((await read(video.id, request("bytes=0-1"))).status, 404, "Ranges cannot bypass unpublished media access");
+    await updateWedding(wedding.id, owner.id, { setup: {
+      ...wedding.setup, groomName: "Aarav", brideName: "Diya", card: video,
+      subEvents: [{ id: "ceremony", name: "Ceremony", from: "2026-12-01T12:00", to: "2026-12-01T13:00", remarks: "", useOverallInvitation: false, card: ceremonyVideo }],
+    } });
+
+    // 12. Guests stream and seek attached overall/sub-event videos without signing in.
+    const wholeVideo = await read(video.id, request());
+    assert.equal(wholeVideo.status, 200);
+    assert.equal(wholeVideo.headers.get("accept-ranges"), "bytes");
+    assert.deepEqual(Buffer.from(await wholeVideo.arrayBuffer()), mp4Bytes);
+    for (const [range, start, end] of [["bytes=0-1", 0, 1], ["bytes=8-", 8, 11], ["bytes=-4", 8, 11], ["bytes=0-999", 0, 11]]) {
+      const result = await read(video.id, request(range));
+      assert.equal(result.status, 206);
+      assert.equal(result.headers.get("content-range"), `bytes ${start}-${end}/${mp4Bytes.length}`);
+      assert.equal(result.headers.get("content-length"), String(end - start + 1));
+      assert.deepEqual(Buffer.from(await result.arrayBuffer()), mp4Bytes.subarray(start, end + 1));
+    }
+    for (const range of ["bytes=12-", "bytes=4-2", "bytes=-0", "bytes=0-1,3-4", "bytes=", "bytes=9007199254740992-"]) {
+      const result = await read(video.id, request(range));
+      assert.equal(result.status, 416);
+      assert.equal(result.headers.get("content-range"), "bytes */12");
+    }
+    const head = await read(video.id, request(), true);
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get("content-length"), "12");
+    assert.equal((await head.arrayBuffer()).byteLength, 0);
+    assert.equal((await read(ceremonyVideo.id)).headers.get("content-type"), "video/webm");
+    const hidden = await prisma.eventAsset.create({ data: { weddingId: wedding.id, name: "private.mp4", mime: "video/mp4", scope: "social", data: mp4Bytes } });
+    assert.equal((await read(hidden.id, request("bytes=0-1"))).status, 404, "Private media stays private for range requests");
+
     console.log(
-      "Media upload tests passed (Node 18 Blob/File compat, magic-byte normalization, HEIC/SVG rejection, host preview & public read)"
+      "Media upload tests passed (validated video/card uploads, size limits, MOV/HEIC/SVG rejection, public overall/ceremony playback, byte ranges/HEAD and private media access)"
     );
   } finally {
     await prisma.$disconnect();

@@ -43,6 +43,10 @@ assert.equal(normalizeInvitationPreview({...event,setup:{groomName:"A",brideName
 const pdf = {id:"pdf123",name:"invitation.pdf",mime:"application/pdf"};
 const uploaded = normalizeInvitationPreview({...event,setup:{...event.setup,invitationDesign:"uploaded",card:pdf}});
 assert.equal(invitationOptions(uploaded)[0].card.id,pdf.id);
+const video = {id:"video123",name:"invitation.mp4",mime:"video/mp4"};
+const videoPreview = normalizeInvitationPreview({...event,setup:{...event.setup,invitationDesign:"uploaded",card:video}});
+assert.equal(invitationOptions(videoPreview)[0].card.mime,"video/mp4");
+assert.equal(invitationOptions(videoPreview).find(option=>option.key==="reception").card.id,video.id,"An inherited ceremony keeps the video");
 let previewProps;
 const SendPreview = load("src/components/invitations/InvitationSendPreview.tsx",{
   "@/components/EventSetupForm":{MediaPreview:()=>React.createElement("span",null,"Uploaded invitation")},

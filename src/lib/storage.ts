@@ -91,6 +91,7 @@ export function detectMediaMime(data: Buffer): string | null {
   }
   if (data.length >= 12 && data.toString("ascii", 4, 8) === "ftyp") {
     if (isHeifOrAvif(data)) return null;
+    if (data.toString("ascii", 8, 12) === "qt  ") return null;
     return "video/mp4";
   }
   if (

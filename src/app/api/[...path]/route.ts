@@ -22,7 +22,7 @@ async function dispatch(
 
   if (p0 === "auth" && p1 === "config" && segments.length === 2 && method === "GET") return authConfig.GET(req);
 
-  if (p0 === "media" && p1 && segments.length === 2 && method === "GET") return media.read(p1);
+  if (p0 === "media" && p1 && segments.length === 2 && method === "GET") return media.read(p1, req);
   if (p0 === "weddings" && p1 && p2 === "media" && segments.length === 3 && method === "POST") return media.upload(req, p1);
 
   if (p0 === "auth" && p1 === "avatar" && segments.length === 2 && method === "GET") return authSession.avatar();

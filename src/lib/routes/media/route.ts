@@ -3,6 +3,7 @@ import { getAuthenticatedUserFromCookies } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getWeddingAccess, mapWeddingToDTO } from "@/lib/db";
 import { missingEventDetails } from "@/lib/event-setup";
+import { MAX_INVITATION_VIDEO_BYTES, videoByteRange } from "@/lib/invitation-video";
 import {
   ALLOWED_IMAGE_TYPES,
   ALLOWED_MEDIA_TYPES,
@@ -67,7 +68,7 @@ export async function upload(req: NextRequest, weddingId: string) {
   const formatError =
     scope === "social" || scope === "photo"
       ? "Choose a JPG, PNG, WebP or GIF photo under 20 MB."
-      : "Choose a JPG, PNG, WebP, GIF, MP4, WebM or PDF under 20 MB.";
+      : "Choose a JPG, PNG, WebP, GIF or PDF up to 20 MB, or an MP4/WebM video up to 4 MB.";
 
   try {
     const form = await req.formData();
@@ -91,6 +92,9 @@ export async function upload(req: NextRequest, weddingId: string) {
     const detectedMime = detectMediaMime(data);
     if (!detectedMime) {
       const lowerType = file.type.toLowerCase();
+      if (lowerType === "video/quicktime" || (data.length >= 12 && data.toString("ascii", 8, 12) === "qt  ")) {
+        return NextResponse.json({ error: "Export MOV/iPhone videos as MP4 with H.264 video and AAC audio, up to 4 MB." }, { status: 400 });
+      }
       if (
         isHeifOrAvif(data) ||
         lowerType.includes("heic") ||
@@ -110,6 +114,9 @@ export async function upload(req: NextRequest, weddingId: string) {
 
     if (!allowed.includes(detectedMime)) {
       return NextResponse.json({ error: formatError }, { status: 400 });
+    }
+    if (detectedMime.startsWith("video/") && data.length > MAX_INVITATION_VIDEO_BYTES) {
+      return NextResponse.json({ error: "Invitation videos must be 4 MB or smaller. Export a smaller MP4 and try again." }, { status: 413 });
     }
 
     const rawName =
@@ -134,7 +141,7 @@ export async function upload(req: NextRequest, weddingId: string) {
   }
 }
 
-export async function read(id: string) {
+export async function read(id: string, req?: NextRequest, headOnly = false) {
   const asset = await prisma.eventAsset.findUnique({
     where: { id },
     include: { wedding: true },
@@ -166,6 +173,40 @@ export async function read(id: string) {
   const bytes = await readStoredMediaBytes(asset);
   if (!bytes) return new NextResponse("Not found", { status: 404 });
 
+  if (asset.mime.startsWith("video/")) {
+    const headers = new Headers({
+      "Content-Type": asset.mime,
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(asset.name)}`,
+      "Cache-Control": "private, no-store",
+      "Accept-Ranges": "bytes",
+    });
+    const rangeHeader = headOnly ? null : req?.headers.get("range");
+    const range = rangeHeader ? videoByteRange(rangeHeader, bytes.byteLength) : null;
+    if (rangeHeader && !range) {
+      headers.set("Content-Range", `bytes */${bytes.byteLength}`);
+      return new NextResponse(null, { status: 416, headers });
+    }
+    const start = range?.start || 0;
+    const end = range?.end ?? bytes.byteLength - 1;
+    headers.set("Content-Length", String(end - start + 1));
+    if (range) headers.set("Content-Range", `bytes ${start}-${end}/${bytes.byteLength}`);
+    if (headOnly) return new NextResponse(null, { headers });
+    // Safari requests ranges when loading/seeking. Stream each authorized
+    // response, including legacy videos larger than the new upload limit.
+    let offset = start;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset > end) { controller.close(); return; }
+        const next = Math.min(offset + 128 * 1024, end + 1);
+        controller.enqueue(bytes.subarray(offset, next));
+        offset = next;
+      },
+    });
+    return new NextResponse(stream, { status: range ? 206 : 200, headers });
+  }
+
+  if (headOnly) return new NextResponse(null, { headers: { "Content-Type": asset.mime, "Content-Length": String(bytes.byteLength), "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
   return new NextResponse(Buffer.from(bytes), {
     headers: {
       "Content-Type": asset.mime,

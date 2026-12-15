@@ -22,10 +22,12 @@ import { useAuth } from "@/components/AuthProvider";
 import { WeddingDTO, encodeUserHintHeader } from "@/lib/types";
 import { EventMedia, SubEvent, missingEventDetails, overallInvitationCard, usesOverallInvitation } from "@/lib/event-setup";
 import { prepareInvitationPhoto } from "@/lib/prepare-invitation-photo";
+import { INVITATION_FILE_ACCEPT, isInvitationVideoFile, MAX_INVITATION_VIDEO_BYTES } from "@/lib/invitation-video";
+import InvitationVideo from "@/components/invitations/InvitationVideo";
 import PhotoInvitationEditor from "@/components/invitations/PhotoInvitationEditor";
 import DateInput from "./DateInput";
 
-export function MediaPreview({ asset }: { asset: EventMedia }) {
+export function MediaPreview({ asset, autoPlay = false }: { asset: EventMedia; autoPlay?: boolean }) {
   const [imgFailed, setImgFailed] = useState(false);
   const url = `/api/media/${asset.id}`;
   useEffect(() => {
@@ -57,14 +59,7 @@ export function MediaPreview({ asset }: { asset: EventMedia }) {
     );
   }
   if (asset.mime.startsWith("video/")) {
-    return (
-      <video
-        src={url}
-        controls
-        preload="metadata"
-        className="max-h-80 w-full rounded-xl"
-      />
-    );
+    return <InvitationVideo asset={asset} autoPlay={autoPlay}/>;
   }
   return (
     <a
@@ -260,7 +255,14 @@ export default function EventSetupForm({
       }
       const assets: EventMedia[] = [];
       for (const originalFile of selectedFiles) {
-        const file = target === "photos" || setup.invitationDesign === "photo-envelope" ? await prepareInvitationPhoto(originalFile) : originalFile;
+        const preparePhoto = target === "photos" || (setup.invitationDesign === "photo-envelope" && ["image/jpeg", "image/png", "image/webp"].includes(originalFile.type));
+        const file = preparePhoto ? await prepareInvitationPhoto(originalFile) : originalFile;
+        if (isInvitationVideoFile(file)) {
+          if (!/\.(mp4|webm)$/i.test(file.name) && !["video/mp4", "video/webm"].includes(file.type)) {
+            throw new Error("Choose MP4 or WebM. Export MOV/iPhone videos as MP4 with H.264 video and AAC audio.");
+          }
+          if (file.size > MAX_INVITATION_VIDEO_BYTES) throw new Error("Invitation videos must be 4 MB or smaller. Export a smaller MP4 and try again.");
+        }
         if (
           target === "photos" &&
           file.type &&
@@ -310,7 +312,7 @@ export default function EventSetupForm({
               ),
             }
       );
-      const okMsg = target === "photos" ? "Photos uploaded. Preview your invitation, then save to update your guest links." : "Invitation card uploaded! Click Save below to apply it to your invitation.";
+      const okMsg = target === "photos" ? "Photos uploaded. Preview your invitation, then save to update your guest links." : assets[0]?.mime.startsWith("video/") ? "Video uploaded. Preview your invitation, then Save to make it available to guests." : "Invitation card uploaded! Click Save below to apply it to your invitation.";
       setNotice(okMsg);
       setCardNotices((prev) => ({
         ...prev,
@@ -438,7 +440,8 @@ export default function EventSetupForm({
         >
           <input
             type="file"
-            accept={setup.invitationDesign === "photo-envelope" ? "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" : "image/jpeg,image/png,image/webp,image/gif,application/pdf,.jpg,.jpeg,.png,.webp,.gif,.pdf"}
+            accept={INVITATION_FILE_ACCEPT}
+            aria-label={title}
             disabled={uploading || busy}
             onChange={(e) => {
               const selected = Array.from(e.target.files || []);
@@ -460,13 +463,13 @@ export default function EventSetupForm({
             <div className="min-w-0 text-left">
               <p className="text-sm font-semibold text-stone-900">
                 {isThisUploading
-                  ? "Uploading invitation card…"
+                  ? "Uploading invitation…"
                   : card
-                  ? "Replace invitation card"
-                  : "Choose invitation card file"}
+                  ? "Replace invitation file"
+                  : "Choose invitation image, PDF or video"}
               </p>
               <p className="text-xs text-stone-500">
-                {setup.invitationDesign === "photo-envelope" ? "JPG, PNG or WebP ceremony photo" : "JPG, PNG, WebP, GIF or PDF · up to 20 MB"}
+                JPG, PNG, WebP, GIF or PDF · up to 20 MB. MP4 or WebM video · up to 4 MB.
               </p>
             </div>
           </div>
@@ -529,7 +532,7 @@ export default function EventSetupForm({
     <div className="space-y-4">
       {isWedding && <fieldset disabled={busy || uploading} className="grid gap-3 sm:grid-cols-2"><legend className="mb-3 text-sm font-semibold">How would you like to create your invitation?</legend>
         <label className={`flex cursor-pointer gap-3 rounded-2xl border p-4 ${setup.invitationDesign === "photo-envelope" ? "border-emerald-600 bg-emerald-50" : "border-stone-200"}`}><input type="radio" name={`invitation-design-${wedding.id}`} checked={setup.invitationDesign === "photo-envelope"} onChange={() => setSetup(prev => ({...prev,invitationDesign:"photo-envelope"}))}/><span><strong className="block text-sm">Create from photos</strong><small className="block pt-1 text-stone-500">Royal envelope · event details filled in for you</small></span></label>
-        <label className={`flex cursor-pointer gap-3 rounded-2xl border p-4 ${setup.invitationDesign !== "photo-envelope" ? "border-emerald-600 bg-emerald-50" : "border-stone-200"}`}><input type="radio" name={`invitation-design-${wedding.id}`} checked={setup.invitationDesign !== "photo-envelope"} onChange={() => setSetup(prev => ({...prev,invitationDesign:"uploaded"}))}/><span><strong className="block text-sm">Use an existing card</strong><small className="block pt-1 text-stone-500">Keep an invitation image or PDF you already have</small></span></label>
+        <label className={`flex cursor-pointer gap-3 rounded-2xl border p-4 ${setup.invitationDesign !== "photo-envelope" ? "border-emerald-600 bg-emerald-50" : "border-stone-200"}`}><input type="radio" name={`invitation-design-${wedding.id}`} checked={setup.invitationDesign !== "photo-envelope"} onChange={() => setSetup(prev => ({...prev,invitationDesign:"uploaded"}))}/><span><strong className="block text-sm">Upload image, PDF or video</strong><small className="block pt-1 text-stone-500">Use an invitation you already have</small></span></label>
       </fieldset>}
       {setup.invitationDesign === "photo-envelope" ? <PhotoInvitationEditor wedding={wedding} setup={setup} onChange={next => setSetup({...next,invitationDesign:next.invitationDesign || "photo-envelope"})} onFiles={files => { void upload(files,"photos"); }} busy={busy || uploading}/> : <>
       <p className="text-sm text-stone-600">
@@ -537,7 +540,8 @@ export default function EventSetupForm({
         WhatsApp uses your approved wedding message with the selected invitation link.
       </p>
       <p className="text-xs text-stone-500">
-        Photo, animated GIF or PDF · maximum 20 MB per file.
+        Photos, animated GIFs and PDFs: up to 20 MB. Videos: MP4 or WebM, up to 4 MB.
+        MP4 with H.264 video and AAC audio works best across phones. Guests can play the video after opening the seal, without signing in.
         Replacing a card updates its saved invitation link.
       </p>
       {cardUpload(`${wedding.eventTitle} — Overall event invitation`, "overall", setup.card, true)}
