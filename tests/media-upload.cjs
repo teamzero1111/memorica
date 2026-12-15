@@ -281,8 +281,39 @@ function makeUploadRequest(weddingId, bytes, fileName, claimedMime, scope) {
     const hidden = await prisma.eventAsset.create({ data: { weddingId: wedding.id, name: "private.mp4", mime: "video/mp4", scope: "social", data: mp4Bytes } });
     assert.equal((await read(hidden.id, request("bytes=0-1"))).status, 404, "Private media stays private for range requests");
 
+    // 13. Existing large PDFs stream inline, with the same publication and privacy guards.
+    activeAuthUser = { id: owner.id };
+    const pdfBytes = Buffer.alloc(5 * 1024 * 1024, 32);
+    pdfWithBom.copy(pdfBytes);
+    const pdfUpload = await upload(makeUploadRequest(wedding.id, pdfBytes, "multi-page.pdf", "application/pdf"), wedding.id);
+    assert.equal(pdfUpload.status, 201);
+    const pdf = (await pdfUpload.json()).asset;
+    const pdfRequest = range => new NextRequest(`http://localhost:3000/api/media/${pdf.id}`, { headers: range ? { Range: range } : {} });
+    assert.equal((await read(pdf.id, pdfRequest(), true)).status, 200, "Host may preview an unsaved PDF");
+    activeAuthUser = null;
+    assert.equal((await read(pdf.id, pdfRequest("bytes=0-99"))).status, 404);
+    assert.equal((await read(pdf.id, pdfRequest(), true)).status, 404);
+    await updateWedding(wedding.id, owner.id, { setup: { ...wedding.setup, groomName: "Aarav", brideName: "Diya", card: pdf } });
+    const fullPdf = await read(pdf.id, pdfRequest());
+    assert.equal(fullPdf.status, 200);
+    assert.equal(fullPdf.headers.get("content-type"), "application/pdf");
+    assert.match(fullPdf.headers.get("content-disposition"), /^inline/);
+    assert.equal(fullPdf.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(Buffer.from(await fullPdf.arrayBuffer()), pdfBytes);
+    const partialPdf = await read(pdf.id, pdfRequest("bytes=1048576-2097151"));
+    assert.equal(partialPdf.status, 206);
+    assert.equal(partialPdf.headers.get("content-range"), `bytes 1048576-2097151/${pdfBytes.length}`);
+    assert.deepEqual(Buffer.from(await partialPdf.arrayBuffer()), pdfBytes.subarray(1048576, 2097152));
+    const pdfHead = await read(pdf.id, pdfRequest(), true);
+    assert.equal(pdfHead.headers.get("content-length"), String(pdfBytes.length));
+    assert.equal((await pdfHead.arrayBuffer()).byteLength, 0);
+    assert.equal((await read(pdf.id, pdfRequest(`bytes=${pdfBytes.length}-`))).status, 416);
+    const privatePdf = await prisma.eventAsset.create({ data: { weddingId: wedding.id, name: "receipt.pdf", mime: "application/pdf", scope: "receipt", data: pdfWithBom } });
+    assert.equal((await read(privatePdf.id, pdfRequest("bytes=0-9"))).status, 404);
+    assert.equal((await read(privatePdf.id, pdfRequest(), true)).status, 404);
+
     console.log(
-      "Media upload tests passed (validated video/card uploads, size limits, MOV/HEIC/SVG rejection, public overall/ceremony playback, byte ranges/HEAD and private media access)"
+      "Media upload tests passed (validated uploads, public video/PDF streaming, large PDFs, byte ranges/HEAD, unpublished and private media access)"
     );
   } finally {
     await prisma.$disconnect();

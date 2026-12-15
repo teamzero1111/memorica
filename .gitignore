@@ -26,6 +26,9 @@ yarn-error.log*
 # Personal photos used only for local invitation design previews
 /public/local-preview/
 
+# Generated from the pinned PDF.js dependency during install/build
+/public/pdfjs/
+
 # vercel
 .vercel
 

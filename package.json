@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "postinstall": "prisma generate",
-    "build": "prisma generate && node scripts/migrate-deploy.cjs && next build",
+    "postinstall": "prisma generate && node scripts/copy-pdf-assets.cjs",
+    "build": "prisma generate && node scripts/copy-pdf-assets.cjs && node scripts/migrate-deploy.cjs && next build",
     "start": "next start",
     "lint": "next lint",
     "db:studio": "prisma studio",
@@ -19,6 +19,7 @@
     "lucide-react": "^0.446.0",
     "next": "14.2.15",
     "nodemailer": "^10.6.3",
+    "pdfjs-dist": "6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

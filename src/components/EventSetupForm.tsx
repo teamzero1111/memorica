@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   AlertCircle,
   ArrowLeft,
@@ -26,6 +27,11 @@ import { INVITATION_FILE_ACCEPT, isInvitationVideoFile, MAX_INVITATION_VIDEO_BYT
 import InvitationVideo from "@/components/invitations/InvitationVideo";
 import PhotoInvitationEditor from "@/components/invitations/PhotoInvitationEditor";
 import DateInput from "./DateInput";
+
+const InvitationPdf = dynamic(() => import("@/components/invitations/InvitationPdf"), {
+  ssr: false,
+  loading: () => <p role="status" className="rounded-xl bg-stone-50 p-6 text-center text-sm text-stone-600">Preparing your invitation…</p>,
+});
 
 export function MediaPreview({ asset, autoPlay = false }: { asset: EventMedia; autoPlay?: boolean }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -61,6 +67,7 @@ export function MediaPreview({ asset, autoPlay = false }: { asset: EventMedia; a
   if (asset.mime.startsWith("video/")) {
     return <InvitationVideo asset={asset} autoPlay={autoPlay}/>;
   }
+  if (asset.mime === "application/pdf") return <InvitationPdf key={asset.id} asset={asset}/>;
   return (
     <a
       href={url}

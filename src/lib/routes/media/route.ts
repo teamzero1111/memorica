@@ -173,7 +173,7 @@ export async function read(id: string, req?: NextRequest, headOnly = false) {
   const bytes = await readStoredMediaBytes(asset);
   if (!bytes) return new NextResponse("Not found", { status: 404 });
 
-  if (asset.mime.startsWith("video/")) {
+  if (asset.mime.startsWith("video/") || asset.mime === "application/pdf") {
     const headers = new Headers({
       "Content-Type": asset.mime,
       "X-Content-Type-Options": "nosniff",
@@ -192,8 +192,8 @@ export async function read(id: string, req?: NextRequest, headOnly = false) {
     headers.set("Content-Length", String(end - start + 1));
     if (range) headers.set("Content-Range", `bytes ${start}-${end}/${bytes.byteLength}`);
     if (headOnly) return new NextResponse(null, { headers });
-    // Safari requests ranges when loading/seeking. Stream each authorized
-    // response, including legacy videos larger than the new upload limit.
+    // Video seeking and the inline PDF viewer use ranges. Stream authorized
+    // responses so large existing PDFs do not hit the buffered response limit.
     let offset = start;
     const stream = new ReadableStream<Uint8Array>({
       pull(controller) {

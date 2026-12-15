@@ -1,0 +1,9 @@
+.pages { overflow-x: auto; overscroll-behavior-x: contain; }
+.page { position: relative; margin: 0 auto 12px; background: white; border: 1px solid #e7e5e4; overflow: hidden; }
+.page canvas { display: block; width: 100%; height: auto; }
+.loading { position: absolute; inset: 0; display: grid; place-content: center; padding: 20px; background: #f5f5f4; color: #78716c; font-size: 13px; text-align: center; }
+.textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; letter-spacing: normal; word-spacing: normal; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.textLayer :is(span, br) { position: absolute; white-space: pre; color: transparent; cursor: text; transform-origin: 0 0; user-select: text; }
+.textLayer > :not(:global(.markedContent)), .textLayer :global(.markedContent) span:not(:global(.markedContent)) { --font-height: 0; --scale-x: 1; --rotate: 0deg; font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.textLayer :global(.markedContent) { display: contents; }
+.textLayer ::selection { background: #10b98150; }
