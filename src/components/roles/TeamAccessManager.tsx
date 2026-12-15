@@ -62,7 +62,7 @@ export default function TeamAccessManager({ weddingId }: { weddingId: string }) 
   return <div className="space-y-5">
     <section className="rounded-3xl border border-emerald-200 bg-emerald-50/50 p-5 space-y-2">
       <ShieldCheck className="h-7 w-7 text-emerald-700" /><h2 className="font-serif text-2xl font-bold">Invite family to help organize</h2>
-      <p className="text-sm text-stone-600">Co-admins can add guests and send invitations together. Each guest shows who added them, and everyone can filter the list by organizer.</p>
+      <p className="text-sm text-stone-600">Co-admins plan together — update event details, share the invitation link and keep an eye on every RSVP. Only the event Owner can delete it.</p>
       <p className="text-xs text-stone-500">Only the event owner can invite or remove co-admins. Invited people must sign in with the Google account for their invited email and accept first.</p>
     </section>
     {isOwner && <section className="rounded-2xl border border-stone-200 bg-white p-5 space-y-4">
