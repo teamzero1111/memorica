@@ -24,6 +24,7 @@ import {
   CheckCircle2,
   Heart,
   HeartHandshake,
+  Link2,
   Lock,
   MapPin,
   Plus,
@@ -277,12 +278,12 @@ export default function HomePage() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Card 1: Invited vs. Remaining Tracker */}
+            {/* Card 1: One-Link RSVP Sharing */}
             <article className="group rounded-3xl border border-emerald-200/80 bg-gradient-to-br from-white via-white to-emerald-50/50 p-6 sm:p-8 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-6">
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-sm">
-                    <BookUser className="h-6 w-6" />
+                    <Link2 className="h-6 w-6" />
                   </div>
                   <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-800">
                     Invite Planner
@@ -291,10 +292,10 @@ export default function HomePage() {
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                   <div className="space-y-2 flex-1 min-w-0">
                     <h3 className="font-serif text-2xl sm:text-[26px] font-bold text-stone-900 leading-snug">
-                      Invited vs. Remaining Tracker
+                      One Invitation Link
                     </h3>
                     <p className="text-sm text-stone-600 leading-relaxed">
-                      Add guests with their name and mobile number. See who is remaining to invite, who is awaiting an RSVP, and who has confirmed.
+                      Share a single invitation link. Guests open the card on their phone, respond themselves, and you watch every RSVP land in one place.
                     </p>
                   </div>
                   <img
@@ -306,11 +307,11 @@ export default function HomePage() {
                 <ul className="space-y-2 text-xs sm:text-sm text-stone-700">
                   <li className="flex items-start gap-2">
                     <Check className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
-                    <span>Import from mobile contacts or CSV/vCard — never auto-sends without your confirmation</span>
+                    <span>Copy the link or share it on WhatsApp in one tap — no contact importing or manual guest entry</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
-                    <span>Select guests and send the overall or a ceremony invitation directly over WhatsApp</span>
+                    <span>Every guest who opens the card and responds appears in your list automatically</span>
                   </li>
                 </ul>
               </div>
@@ -318,8 +319,8 @@ export default function HomePage() {
               {/* Mini Visual UI Preview */}
               <div className="rounded-2xl border border-emerald-200/70 bg-white/90 p-4 space-y-3 shadow-xs">
                 <div className="flex items-center justify-between text-xs font-semibold">
-                  <span className="text-emerald-800">142 Already Invited (79%)</span>
-                  <span className="text-amber-800">38 Remaining</span>
+                  <span className="text-emerald-800">142 Confirmed (79%)</span>
+                  <span className="text-amber-800">38 Awaiting reply</span>
                 </div>
                 <div className="h-2.5 w-full rounded-full bg-stone-100 overflow-hidden">
                   <div className="h-full w-[79%] rounded-full bg-emerald-600" />
@@ -543,8 +544,8 @@ export default function HomePage() {
               },
               {
                 num: "2",
-                title: "Invite & Track Remaining",
-                desc: "Add guests by name and number, then choose which invitation to send.",
+                title: "Share One Link",
+                desc: "Copy your invitation link or send it on WhatsApp — no contact importing or manual guest entry.",
               },
               {
                 num: "3",
@@ -554,7 +555,7 @@ export default function HomePage() {
               {
                 num: "4",
                 title: "Celebrate Together",
-                desc: "Guests open their personal invitation, see the schedule, and share their RSVP.",
+                desc: "Guests open your invitation, see the schedule, and share their RSVP.",
               },
             ].map((step) => (
               <li
