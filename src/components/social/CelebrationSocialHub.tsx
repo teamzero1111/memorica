@@ -33,6 +33,7 @@ type PostNotificationPreparation = {
   preparedCount?: number;
   targetPath?: string;
   deliveryEnabled?: boolean;
+  immediateDeliveryStarted?: boolean;
   error?: string;
 };
 
@@ -60,7 +61,7 @@ function postNotificationNotice(
   if (preparation?.status === "prepared") {
     const prepared = preparation.preparedCount ?? 0;
     return preparation.deliveryEnabled
-      ? `${publishedMessage} ${prepared} WhatsApp notification${prepared === 1 ? "" : "s"} queued for delivery. Delivery is confirmed separately.`
+      ? `${publishedMessage} ${prepared} WhatsApp notification${prepared === 1 ? "" : "s"} queued. ${preparation.immediateDeliveryStarted ? "Sending starts now. " : ""}Delivery is confirmed separately.`
       : `${publishedMessage} ${prepared} notification${prepared === 1 ? "" : "s"} saved. WhatsApp delivery is waiting for setup; no messages have been sent.`;
   }
   if (preparation?.status === "no_eligible_recipients") {

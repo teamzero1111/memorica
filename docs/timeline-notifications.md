@@ -52,7 +52,7 @@ The delivery implementation is now complete and disabled by default. See [whatsa
 - `src/lib/whatsapp-timeline.ts` drains prepared timeline records with atomic claims, fresh attempt tokens, eligibility/consent rechecks, source-post validation and protected post links. A provider acceptance is never presented as delivery.
 - The worker never automatically resends accepted, sent, failed or unconfirmed notification records. Signed reports handle final delivery and opt-outs.
 - General timeline posts require `memorica_wedding_timeline_post`, submitted to Meta as Marketing on 16 December 2026; leave its approval flag false until its exact contract is confirmed approved. Do not substitute the Utility event-detail template.
-- Publishing only prepares notification records. The UI distinguishes queued delivery from waiting-for-setup records, and organizers can explicitly mark factual wedding-information posts and announcements; social/photo alerts use the separate general-post template.
+- Publishing saves notification records, then starts a bounded immediate delivery task for the newly published post. The 15-minute worker remains a backup. The UI distinguishes queued delivery from waiting-for-setup records, and organizers can explicitly mark factual wedding-information posts and announcements; social/photo alerts use the separate general-post template.
 - A fresh `WHATSAPP_NOTIFICATIONS_START_AT` is required on activation so historical prepared records are not unexpectedly sent. No live send is needed to test the implementation.
 
 ## Local verification

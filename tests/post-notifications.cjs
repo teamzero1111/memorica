@@ -9,6 +9,7 @@ const database = testDatabase("postnotify");
 const cache = new Map();
 let currentUser = null;
 const sends = [];
+const immediatePreparations = [];
 const whatsappMock = {
   whatsappConfig: () => ({
     token: "synthetic-test-token",
@@ -45,6 +46,7 @@ function load(file) {
     },
   }).outputText;
   new Function("require", "module", "exports", code)((id) => {
+    if (id === "@/lib/whatsapp-post-dispatch") return { startPostNotificationDelivery: notification => { immediatePreparations.push({ ...notification }); return false; } };
     if (id === "./whatsapp" || id === "@/lib/whatsapp") return whatsappMock;
     if (id === "@/lib/auth") {
       return { getAuthenticatedUserFromCookies: async () => currentUser };
@@ -326,6 +328,7 @@ function load(file) {
     assert.equal(data.notification.kind, "general_post");
     assert.equal(data.notification.eligibleCount, 2);
     assert.equal(data.notification.preparedCount, 2);
+    assert.equal(immediatePreparations.at(-1).postId, data.notification.postId);
     assert.equal(data.notification.deliveryEnabled, false);
     assert.equal(
       data.notification.targetPath,
@@ -358,6 +361,7 @@ function load(file) {
     data = await response.json();
     assert.equal(data.notification.kind, "host_update");
     assert.equal(data.notification.preparedCount, 2);
+    assert.equal(immediatePreparations.at(-1).postId, data.notification.postId);
     assert.equal(sends.length, 0, "Publishing never calls the provider");
 
     // Calling preparation again for the same post is idempotent.
@@ -375,6 +379,7 @@ function load(file) {
     );
 
     // Guest posts, moderation, comments, reactions and edits never prepare intents.
+    const dispatchesBeforeGuest = immediatePreparations.length;
     currentUser = asha.user;
     response = await postToSocial({
       kind: "wish",
@@ -407,7 +412,9 @@ function load(file) {
       0
     );
 
+    assert.equal(immediatePreparations.length, dispatchesBeforeGuest, "Guest posts and moderation never start delivery");
     const totalBeforeEngagement = await prisma.whatsAppUpdateNotification.count();
+    const dispatchesBeforeEngagement = immediatePreparations.length;
     response = await postToSocial({
       action: "comment",
       postId: directPost.id,
@@ -423,6 +430,7 @@ function load(file) {
     });
     assert.equal(response.status, 201);
     assert.equal(await prisma.whatsAppUpdateNotification.count(), totalBeforeEngagement);
+    assert.equal(immediatePreparations.length, dispatchesBeforeEngagement, "Comments and reactions never start delivery");
 
     const postUpdate = (body) =>
       updatesRoute.POST(
@@ -467,6 +475,7 @@ function load(file) {
     assert.equal(data.notification.kind, "host_update");
     assert.equal(data.notification.eligibleCount, 2);
     assert.equal(data.notification.preparedCount, 2);
+    assert.equal(immediatePreparations.at(-1).postId, data.notification.postId);
     assert.equal(data.notification.deliveryEnabled, false);
     assert.equal(
       data.notification.targetPath,
@@ -508,6 +517,7 @@ function load(file) {
     data = await response.json();
     assert.equal(data.notification.kind, "host_update");
     assert.equal(data.notification.preparedCount, 2);
+    assert.equal(immediatePreparations.at(-1).postId, data.notification.postId);
     assert.equal(sends.length, 0);
 
     // Editing an update never creates or changes notification intents.

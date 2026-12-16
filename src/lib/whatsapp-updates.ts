@@ -37,6 +37,8 @@ export type PostNotificationPreparation = {
   eligibleCount: number;
   preparedCount: number;
   targetPath: string;
+  postId?: string;
+  immediateDeliveryStarted?: boolean;
   deliveryEnabled: boolean;
   error?: string;
 };
@@ -140,6 +142,7 @@ export async function preparePostNotificationIntents(input: {
       kind,
       eligibleCount: recipients.length,
       preparedCount: result.count,
+      postId: input.postId,
       targetPath,
       deliveryEnabled: deliveryConfig.ready,
     };

@@ -10,6 +10,7 @@ import {
 } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
 import { prepareUpdateNotificationIntents } from "@/lib/whatsapp-updates";
+import { startPostNotificationDelivery } from "@/lib/whatsapp-post-dispatch";
 import { UpdateCategory } from "@/lib/types";
 
 export async function GET(
@@ -128,15 +129,15 @@ export async function POST(
       subEventId: subEventId ?? null,
     });
 
-    // Publishing only prepares durable notification intents when the host opted
-    // in. No WhatsApp message is sent from this request, and preparation
-    // failure cannot undo the published announcement.
+    // Persist the post and its notification intents before starting background
+    // delivery. Notification failures cannot undo the published announcement.
     const notification = await prepareUpdateNotificationIntents({
       wedding: access.wedding,
       update,
       requested: notifyWhatsApp === true,
       eventInformationUpdate: eventInformationUpdate === true,
     });
+    notification.immediateDeliveryStarted = startPostNotificationDelivery(notification);
 
     return NextResponse.json({ update, notification }, { status: 201 });
   } catch (err) {

@@ -99,6 +99,29 @@ function load(file) {
       assert.equal(row.templateName,"memorica_wedding_host_update");
     }
     assert.equal(sends,5,"Both informational publishing paths use the Utility payload");
+    // Immediate dispatch is scoped to one post, including stale-send cleanup.
+    const unrelated=await job();
+    const unrelatedStale=await job("general_post",{status:"sending",attemptToken:"b".repeat(64),updatedAt:new Date(Date.now()-600000)});
+    const targeted=await job("host_update");
+    for(let i=0;i<7;i++) {
+      const phone="+91987654010"+i;
+      const u=await prisma.user.create({data:{name:"Parallel "+i,email:`parallel${i}@example.com`,googleSub:`parallel${i}`,whatsappPhone:phone}});
+      const g=await prisma.guest.create({data:{weddingId:event.id,linkedUserId:u.id,name:u.name,phone,inviteToken:`parallel-${i}`,rsvpStatus:"yes",accessStatus:"approved",whatsappConsentAt:consent,whatsappConsentPhone:phone}});
+      await prisma.eventMembership.create({data:{weddingId:event.id,userId:u.id,role:"guest",linkedGuestId:g.id}});
+      await prisma.whatsAppUpdateNotification.create({data:{guestId:g.id,recipient:phone,consentAt:consent,postId:targeted.postId,updateId:targeted.updateId,kind:"host_update",status:"prepared",targetPath:targeted.targetPath}});
+    }
+    let active=0,maxActive=0;const recipients=new Set();
+    const parallelTransport=async(_url,options)=>{
+      const payload=JSON.parse(options.body);assert.equal(recipients.has(payload.to),false,"Concurrent workers must never send twice to a guest");recipients.add(payload.to);
+      active++;maxActive=Math.max(maxActive,active);
+      await new Promise(resolve=>setTimeout(resolve,10));active--;
+      return new Response(JSON.stringify({messages:[{id:"wamid.parallel."+payload.to}]}));
+    };
+    await Promise.all([runTimelineNotifications(parallelTransport,{postId:targeted.postId,concurrency:3}),runTimelineNotifications(parallelTransport,{postId:targeted.postId,concurrency:3})]);
+    assert.equal(recipients.size,8);assert.ok(maxActive>1 && maxActive<=6,"Provider work is bounded and parallel");
+    assert.equal(await prisma.whatsAppUpdateNotification.count({where:{postId:targeted.postId,status:"accepted"}}),8);
+    assert.equal((await prisma.whatsAppUpdateNotification.findUniqueOrThrow({where:{id:unrelated.id}})).status,"prepared","Do not send unrelated posts");
+    assert.equal((await prisma.whatsAppUpdateNotification.findUniqueOrThrow({where:{id:unrelatedStale.id}})).status,"sending","Targeted cleanup cannot affect another post");
     console.log("PASS: template/config gates, independent notification setup, concurrent claims, post links/payloads, strict eligibility, consent changes, activation cutoff, stale/ambiguous sends, early webhooks and provider opt-outs/cooldowns. All sends mocked.");
   } finally { await prisma.$disconnect(); await database.cleanup(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

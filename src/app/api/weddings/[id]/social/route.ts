@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUserFromCookies } from "@/lib/auth";
 import { getWeddingAccess } from "@/lib/db";
+import { startPostNotificationDelivery } from "@/lib/whatsapp-post-dispatch";
 import {
   addSocialComment,
   createSocialPost,
@@ -16,6 +17,8 @@ import {
 } from "@/lib/whatsapp-updates";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+export const maxDuration = 240;
 
 function hubErrorResponse(err: unknown) {
   if (err instanceof WhatsAppNumberRequiredError) {
@@ -123,6 +126,7 @@ export async function POST(
             requested: true,
             eventInformationUpdate: body.eventInformationUpdate === true,
           });
+          notification.immediateDeliveryStarted = startPostNotificationDelivery(notification);
         }
       }
     }

@@ -12,6 +12,8 @@ import * as weddingUpdates from "@/lib/routes/weddings/[id]/updates/route";
 import * as inviteSlug from "@/lib/routes/invite/[slug]/route";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+export const maxDuration = 240;
 
 async function dispatch(
   req: NextRequest,

@@ -26,68 +26,69 @@ export function timelineNotificationPayload(input: {
       components: [{ type: "body", parameters: parameters.map(value => ({ type: "text", text: clean(value) })) }] } };
 }
 
-export async function runTimelineNotifications(transport: typeof fetch = fetch, options: { limit?: number; budgetMs?: number } = {}) {
+export async function runTimelineNotifications(transport: typeof fetch = fetch, options: { limit?: number; budgetMs?: number; postId?: string; concurrency?: number } = {}) {
   const configs = { host_update: timelineNotificationConfig("host_update"), general_post: timelineNotificationConfig("general_post") };
   const kinds = (Object.keys(configs) as TimelineNotificationKind[]).filter(kind => configs[kind].ready);
   if (!kinds.length) return { checked: 0, accepted: 0 };
   const deadline = Date.now() + Math.min(options.budgetMs ?? 170_000, 170_000);
   const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
+  const scope = options.postId ? { postId: options.postId } : {};
+  const concurrency = Math.min(Math.max(Math.floor(options.concurrency ?? 1), 1), 5);
   // The result of an interrupted send is ambiguous, never an automatic retry.
-  await prisma.whatsAppUpdateNotification.updateMany({ where: { status: "sending", updatedAt: { lt: new Date(Date.now() - 5 * 60_000) } },
+  await prisma.whatsAppUpdateNotification.updateMany({ where: { ...scope, status: "sending", updatedAt: { lt: new Date(Date.now() - 5 * 60_000) } },
     data: { status: "unconfirmed", error: "The send result is unconfirmed. Check delivery before trying again." } });
-  const rows = await prisma.whatsAppUpdateNotification.findMany({ where: { status: "prepared", kind: { in: kinds } },
+  const rows = await prisma.whatsAppUpdateNotification.findMany({ where: { ...scope, status: "prepared", kind: { in: kinds } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: limit });
   let checked = 0, accepted = 0;
-  for (const row of rows) {
-    if (Date.now() >= deadline) break;
+  const processRow = async (row: typeof rows[number]) => {
     const kind = row.kind as TimelineNotificationKind;
     const config = timelineNotificationConfig(kind);
-    if (!config.ready || !config.startAt) continue;
+    if (!config.ready || !config.startAt) return;
     const state = await prisma.whatsAppRecipientState.findUnique({ where: { senderPhoneNumberId_recipient: { senderPhoneNumberId: config.phoneNumberId, recipient: row.recipient } } });
-    if (kind === "general_post" && state?.blockedUntil && state.blockedUntil > new Date() && !state.optedOut) continue;
+    if (kind === "general_post" && state?.blockedUntil && state.blockedUntil > new Date() && !state.optedOut) return;
     const token = randomBytes(32).toString("hex");
     const claim = await prisma.whatsAppUpdateNotification.updateMany({ where: { id: row.id, status: "prepared", attemptToken: null },
       data: { status: "sending", attemptToken: token, senderPhoneNumberId: config.phoneNumberId,
         templateName: config.template, templateLanguage: config.language, error: null } });
-    if (!claim.count) continue;
+    if (!claim.count) return;
     checked++;
     const owned = { id: row.id, status: "sending", attemptToken: token };
     const cancel = async (error: string) => prisma.whatsAppUpdateNotification.updateMany({ where: owned, data: { status: "cancelled", error } });
     if (row.createdAt < config.startAt || row.createdAt < new Date(Date.now() - 24 * 60 * 60_000)) {
-      await cancel("This notification predates activation or is too old to send."); continue;
+      await cancel("This notification predates activation or is too old to send."); return;
     }
     const post = row.postId ? await prisma.socialPost.findUnique({ where: { id: row.postId }, include: { wedding: true, sourceUpdate: true } }) : null;
     if (!post || post.space !== "social" || post.status !== "approved" || post.weddingId !== (await prisma.guest.findUnique({ where: { id: row.guestId }, select: { weddingId: true } }))?.weddingId ||
       row.targetPath !== postPath(post.wedding.slug, post.id)) {
-      await cancel("This post is no longer available for notifications."); continue;
+      await cancel("This post is no longer available for notifications."); return;
     }
     const authorRole = await prisma.eventMembership.findUnique({ where: { weddingId_userId: { weddingId: post.weddingId, userId: post.authorUserId } } });
     if (post.authorUserId !== post.wedding.ownerUserId && !(authorRole?.membershipStatus === "active" && ["host", "co_admin"].includes(authorRole.role))) {
-      await cancel("This post is no longer published by an event organizer."); continue;
+      await cancel("This post is no longer published by an event organizer."); return;
     }
     // The organizer explicitly declares factual wedding-information updates at
     // preparation time, whether published as a post or an announcement.
     // Preserve linkage checks without limiting information to two categories.
     if (row.updateId !== post.sourceUpdateId) {
-      await cancel("This notification no longer matches its published announcement."); continue;
+      await cancel("This notification no longer matches its published announcement."); return;
     }
     if (kind === "host_update" && (!post.content.trim() ||
       (post.wedding.endDate || post.wedding.date) < new Date(Date.now() - 24 * 60 * 60_000))) {
-      await cancel("The event-detail template does not apply to this post."); continue;
+      await cancel("The event-detail template does not apply to this post."); return;
     }
     const eligible = (await getEligibleEventRecipients(post.weddingId, { guestId: row.guestId }))[0];
     if (!eligible || eligible.phone !== row.recipient || eligible.consentAt.getTime() !== row.consentAt.getTime()) {
-      await cancel("The guest no longer meets the WhatsApp notification rules."); continue;
+      await cancel("The guest no longer meets the WhatsApp notification rules."); return;
     }
     // Recheck switches/opt-outs immediately before the provider call.
     const liveConfig = timelineNotificationConfig(kind);
     const liveState = await prisma.whatsAppRecipientState.findUnique({ where: { senderPhoneNumberId_recipient: { senderPhoneNumberId: config.phoneNumberId, recipient: row.recipient } } });
     if (!liveConfig.ready || liveConfig.template !== config.template || liveConfig.phoneNumberId !== config.phoneNumberId || liveState?.optedOut) {
-      await cancel("Notification configuration or recipient preferences changed."); continue;
+      await cancel("Notification configuration or recipient preferences changed."); return;
     }
     if (kind === "general_post" && liveState?.blockedUntil && liveState.blockedUntil > new Date()) {
       await prisma.whatsAppUpdateNotification.updateMany({ where: owned, data: { status: "prepared", attemptToken: null, error: "Waiting for the recipient’s marketing delivery cooldown." } });
-      continue;
+      return;
     }
     try {
       const messageId = await sendPayload(timelineNotificationPayload({ kind, phone: eligible.phone, name: eligible.name,
@@ -103,6 +104,14 @@ export async function runTimelineNotifications(transport: typeof fetch = fetch, 
           error: known ? error.message : "The provider result is unconfirmed. Check before sending again." } });
       if (known) await recordNotificationRestriction(config.phoneNumberId, row.recipient, error.code);
     }
-  }
+  };
+  let nextRow = 0;
+  const results = await Promise.allSettled(Array.from({ length: Math.min(concurrency, rows.length) }, async () => {
+    while (Date.now() < deadline && nextRow < rows.length) {
+      await processRow(rows[nextRow++]);
+    }
+  }));
+  // Keep every concurrent send alive even when another lane encounters a DB error.
+  if (results.some(result => result.status === "rejected")) throw new Error("A timeline notification batch could not be completed.");
   return { checked, accepted };
 }
