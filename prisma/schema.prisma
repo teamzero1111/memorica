@@ -294,22 +294,32 @@ model WhatsAppRecipientState {
 }
 
 model WhatsAppUpdateNotification {
-  id            String      @id @default(cuid())
-  updateId      String
-  update        EventUpdate @relation(fields: [updateId], references: [id], onDelete: Cascade)
+  id            String       @id @default(cuid())
+  updateId      String?
+  update        EventUpdate? @relation(fields: [updateId], references: [id], onDelete: Cascade)
+  postId        String?
+  post          SocialPost?  @relation(fields: [postId], references: [id], onDelete: Cascade)
   guestId       String
-  guest         Guest       @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  guest         Guest        @relation(fields: [guestId], references: [id], onDelete: Cascade)
   recipient     String
   consentAt     DateTime
-  status        String      @default("sending")
+  kind          String       @default("host_update") // "host_update" | "general_post"
+  templateName  String?
+  templateLanguage String?
+  targetPath    String?
+  senderPhoneNumberId String?
+  status        String       @default("sending")
   messageId     String?
-  attemptToken  String?     @unique
+  attemptToken  String?      @unique
   statusAt      DateTime?
   error         String?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
 
   @@unique([updateId, guestId])
+  @@unique([postId, guestId])
+  @@index([postId, status])
+  @@index([status, kind, createdAt])
   @@index([messageId])
 }
 
@@ -403,6 +413,7 @@ model SocialPost {
 
   comments     SocialComment[]
   reactions    SocialReaction[]
+  notificationIntents WhatsAppUpdateNotification[]
 
   @@index([weddingId, space, createdAt])
   @@index([weddingId, status, createdAt])

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUserFromCookies } from "@/lib/auth";
-import { GuestApprovalError, listGuestApprovals, reviewGuestApprovals } from "@/lib/guest-approvals";
+import { GuestApprovalError, listGuestApprovals, retryGuestApprovalNotification, reviewGuestApprovals } from "@/lib/guest-approvals";
 import { runApprovalNotifications } from "@/lib/whatsapp-approvals";
 
 export const dynamic="force-dynamic";
@@ -20,6 +20,11 @@ export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
   try { if(origin && new URL(origin).host !== (req.headers.get("host") || req.nextUrl.host)) throw Error(); } catch { return NextResponse.json({error:"Invalid request origin."},{status:403,headers}); }
   try {
     const body=await req.json();
+    if(body.action==="retry_notification"){
+      // Preparation recovery only: this path never calls the provider sender.
+      const retry=await retryGuestApprovalNotification({eventId:params.id,actorId:user.id,guestId:body.guestId});
+      return NextResponse.json({...await listGuestApprovals(params.id,user.id),retry},{headers});
+    }
     await reviewGuestApprovals({eventId:params.id,actorId:user.id,guestIds:body.guestIds,decision:body.decision});
     // Bound the interactive send work; the private worker drains the durable
     // queue for larger batches. Provider failures never undo the access decision.

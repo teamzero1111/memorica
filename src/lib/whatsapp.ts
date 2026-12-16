@@ -88,7 +88,7 @@ export async function sendPayload(payload:unknown,config:{token:string;version:s
       131047:"Meta requires an approved template for this invitation.",
       130429:"WhatsApp is rate limited. Please wait before trying again.",
     };
-    throw new WhatsAppSendError(messages[code] || `Meta rejected the message${Number.isFinite(code)?` (code ${code})`:""}. Check the WhatsApp account configuration.`, false, Number.isSafeInteger(code) && code > 0 ? code : null);
+    throw new WhatsAppSendError(messages[code] || `Meta rejected the message${Number.isFinite(code)?` (code ${code})`:""}. Check the WhatsApp account configuration.`, response.status >= 500, Number.isSafeInteger(code) && code > 0 ? code : null);
   }
   const id = data?.messages?.[0]?.id;
   if (typeof id !== "string" || !id) throw new WhatsAppSendError("Meta’s response did not include a message ID. Check before resending.", true);

@@ -13,6 +13,8 @@ interface JoiningRequest {
   accessStatus: string;
   phoneConflict: boolean;
   notification: { status: string; error: string | null } | null;
+  notificationEligible: boolean;
+  notificationNeedsPreparation: boolean;
 }
 interface RequestList {
   requests: JoiningRequest[];
@@ -62,6 +64,41 @@ export default function GuestJoiningRequests({ eventId, onChanged }: {
   const selectable = requests.filter(guest => !guest.phoneConflict).slice(0, 100);
   const allSelected = selectable.length > 0 && selectable.every(guest => selected.includes(guest.id));
 
+  async function retryNotification(guestId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await fetch(`/api/weddings/${eventId}/approvals`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "retry_notification", guestId }),
+      });
+      const value = await res.json();
+      if (!res.ok) throw Error(value.error || "Could not prepare the approval notification.");
+      setData(value);
+      const outcome = value.retry?.status;
+      if (outcome === "prepared") {
+        setNotice("Approval notification prepared. No WhatsApp message has been sent.");
+      } else if (outcome === "already_prepared") {
+        const existing = value.retry?.notificationStatus
+          ? ` (${String(value.retry.notificationStatus).replaceAll("_", " ")})`
+          : "";
+        setNotice(`Approval notification was already prepared${existing}. Nothing was changed or sent.`);
+      } else if (outcome === "no_longer_eligible") {
+        setNotice("This guest no longer meets the WhatsApp notification rules. No notification was prepared or sent.");
+      } else {
+        setNotice("Approval notification preparation failed. No WhatsApp message was sent; try again later.");
+      }
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not prepare the approval notification.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function decide(decision: Decision, ids: string[]) {
     if (busy || !ids.length) return;
     setBusy(true);
@@ -78,7 +115,7 @@ export default function GuestJoiningRequests({ eventId, onChanged }: {
       setData(value);
       setSelected([]);
       setNotice(`${ids.length} ${ids.length === 1 ? "decision" : "decisions"} saved. ${decision === "approve"
-        ? "Wedding Circle access is now available. Approval messages are sent only to guests who opted in."
+        ? "Wedding Circle access is now available. Approval notifications are prepared only for eligible guests who opted in; WhatsApp delivery stays disabled until configured."
         : "Access updated."}`);
       await onChanged();
     } catch (err) {
@@ -107,7 +144,7 @@ export default function GuestJoiningRequests({ eventId, onChanged }: {
         )}
         <button type="button" onClick={() => void load()} className="min-h-11 px-3 text-sm text-emerald-800 underline">Refresh requests</button>
       </div>
-      {data && !data.notificationsConfigured && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">WhatsApp approval notifications are waiting for the separate approved template. Guests can access Wedding Circle as soon as you approve them.</p>}
+      {data && !data.notificationsConfigured && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">WhatsApp approval delivery is disabled until the separate approved template is confirmed. Guests can access Wedding Circle as soon as you approve them.</p>}
       {filter === "pending" && requests.length > 0 && <div className="flex flex-wrap items-center gap-3">
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" checked={allSelected} disabled={busy} onChange={e => setSelected(e.target.checked ? selectable.map(guest => guest.id) : [])} className="h-5 w-5 accent-emerald-700"/>
@@ -124,13 +161,16 @@ export default function GuestJoiningRequests({ eventId, onChanged }: {
             <p className="break-all text-xs text-stone-500">{guest.email}</p>
             <p className="mt-1 text-sm text-stone-600">{guest.phone || "No communication number"} · RSVP {guest.rsvpStatus.toUpperCase()}</p>
             {guest.phoneConflict && <p className="mt-2 text-xs text-amber-800">Another account uses this number. Check with the guest before approving.</p>}
-            {guest.notification && <p className="mt-2 text-xs text-stone-500">Approval WhatsApp: {guest.notification.status.replaceAll("_", " ")}{guest.notification.error ? ` — ${guest.notification.error}` : ""}</p>}
+            {guest.notification && <p className="mt-2 text-xs text-stone-500">Approval WhatsApp: {["queued", "waiting_configuration", "prepared"].includes(guest.notification.status) ? "prepared (not sent yet)" : guest.notification.status.replaceAll("_", " ")}{guest.notification.error ? ` — ${guest.notification.error}` : ""}</p>}
+            {!guest.notification && guest.accessStatus === "approved" && guest.notificationNeedsPreparation && <p className="mt-2 text-xs text-amber-800">Approval notification has not been prepared yet.</p>}
+            {!guest.notification && guest.accessStatus === "approved" && guest.rsvpStatus === "yes" && !guest.notificationNeedsPreparation && <p className="mt-2 text-xs text-stone-500">Approval notification not prepared: this guest does not currently meet the WhatsApp rules (valid WhatsApp number and explicit update opt-in required).</p>}
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           {guest.rsvpStatus === "yes" && guest.accessStatus !== "approved" && <button type="button" disabled={busy} onClick={() => void decide("approve", [guest.id])} className="min-h-11 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white disabled:opacity-40">{["declined", "revoked"].includes(guest.accessStatus) ? "Approve access" : "Approve"}</button>}
           {guest.accessStatus === "pending" && <button type="button" disabled={busy} onClick={() => void decide("decline", [guest.id])} className="min-h-11 rounded-xl border px-4 text-sm">Decline</button>}
           {guest.accessStatus === "approved" && <button type="button" disabled={busy} onClick={() => void decide("revoke", [guest.id])} className="min-h-11 rounded-xl border px-4 text-sm text-red-800">Remove access</button>}
+          {guest.accessStatus === "approved" && !guest.notification && guest.notificationNeedsPreparation && <button type="button" disabled={busy} onClick={() => void retryNotification(guest.id)} className="min-h-11 rounded-xl border border-emerald-300 bg-emerald-50 px-4 text-sm font-semibold text-emerald-900 disabled:opacity-40">Retry notification preparation</button>}
         </div>
       </article>)}
       {data && !requests.length && <p className="py-3 text-sm text-stone-500">No guests in this section.</p>}

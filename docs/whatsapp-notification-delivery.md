@@ -1,0 +1,43 @@
+# WhatsApp approval and timeline delivery
+
+## Production configuration
+
+Reuse the existing server-only Meta access token, Phone Number ID, API version, public HTTPS origin and signed webhook configuration. Notification sending does not require an invitation template or a per-host credential.
+
+The two Utility templates below were confirmed APPROVED through Meta on 16 December 2026. General timeline notifications use a separate Marketing template, submitted the same day (ID `1562995305678901`); its approval must be confirmed before enabling it.
+
+```
+WHATSAPP_NOTIFICATIONS_START_AT=<UTC activation timestamp, e.g. 2026-12-16T12:00:00.000Z>
+WHATSAPP_APPROVAL_TEMPLATE=memorica_guest_access_approved
+WHATSAPP_APPROVAL_TEMPLATE_LANGUAGE=en_US
+WHATSAPP_APPROVAL_TEMPLATE_APPROVED=true
+WHATSAPP_TIMELINE_DELIVERY_ENABLED=true
+WHATSAPP_UPDATE_TEMPLATE=memorica_wedding_host_update
+WHATSAPP_UPDATE_TEMPLATE_LANGUAGE=en_US
+WHATSAPP_UPDATE_TEMPLATE_APPROVED=true
+WHATSAPP_POST_TEMPLATE=memorica_wedding_timeline_post
+WHATSAPP_POST_TEMPLATE_LANGUAGE=en_US
+WHATSAPP_POST_TEMPLATE_APPROVED=false
+```
+
+Set `WHATSAPP_POST_TEMPLATE_APPROVED=true` only after Meta shows that exact English-US template as approved. Redeploy to apply environment changes. Keep all delivery flags false while deploying schema/code changes; set a fresh activation timestamp when enabling production. Jobs created before that cutoff are cancelled instead of unexpectedly sending a backlog. Preview/local environments do not receive the private production schedule.
+
+## Template contracts
+
+- Approval: two body parameters (guest name, event title), and URL button index 0. The approved fixed prefix is `https://memorica-gamma.vercel.app/events/`; suffix `<encoded slug>/social`. Changing an environment URL does not rewrite Meta's approved prefix.
+- Event-detail update: four body parameters (guest name, event title, concise update, post URL). Hosts explicitly mark factual wedding-information posts or announcements (for example dress code, ceremony instructions, schedule, venue or travel arrangements) to use this Utility template; do not classify social/photo content as an event-detail update.
+- General timeline post: three body parameters (guest name, event title, post URL), no header/button. Template body: “Hi {{1}}, there is a new post from the host of {{2}}. View the post in your Wedding Circle: {{3}} You are receiving this because you opted in to wedding updates.” Original line breaks remain in Meta.
+
+## Queue behavior
+
+Publishing only prepares one row per post/guest after the host selects Notify guests on WhatsApp. The new `whatsapp-notifications` private schedule runs every minute (plus jitter/provider execution time), processing approval and timeline queues in bounded batches. Existing marketing invitation retries retain their independent 15-minute schedule. The handler has only `schedule/v1beta` access; the normal catch-all API cannot dispatch it.
+
+The worker rechecks current event/account/guest, approval, Yes RSVP, current communication number, exact-number event consent and sender opt-outs. It checks the post is still approved, belongs to the same event, has an organizer author, and links to its canonical private post route. Changed consent, revoked access, mismatched event/post, removed content or disabled configuration cannot result in a send. Event-detail notifications expire after the event cutoff; newly published general posts may cover memories after the wedding. Timeline jobs expire after 24 hours; approval jobs expire after seven days and respect their existing event cutoff.
+
+Claims use compare-and-set and a fresh attempt token. Meta's message ID means Accepted, not Delivered. Early signed webhooks cannot be overwritten by the HTTP response. Stale Sending becomes Unconfirmed, not a new send. Neither Accepted/Sent/Failed nor ambiguous Unconfirmed jobs are automatically resent. General posts respect the sender/recipient marketing cooldown; Meta 131050 records an opt-out for subsequent notifications, and 131049 imposes the existing 24-hour recipient cooldown.
+
+The approval preparation retry remains preparation-only, even after delivery is enabled. Approval never depends on notification success. Pending, No/Maybe, revoked, unverified or non-consenting guests cannot receive either kind of notification.
+
+## Validation
+
+`tests/whatsapp-notifications.cjs` exercises real isolated PostgreSQL outbox records with mocked Meta transport: concurrent workers, disabled/unapproved templates, activation cutoff, payloads and protected post links, early reports, revoked access, changed consent, stale/unknown sends, provider errors, cooldowns and opt-outs. Existing approval, delivery, public invitation, post focus and WhatsApp payload tests remain required. Never run test jobs against the production database.

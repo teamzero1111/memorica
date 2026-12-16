@@ -24,7 +24,7 @@ function load(file){
  try {
   const {createWedding,getWeddingAccess,mapWeddingToDTO}=load("src/lib/db.ts");
   const {normalizeEventSetup}=load("src/lib/event-setup.ts");
-  const {getEligibleUpdateRecipients,broadcastEventUpdate}=load("src/lib/whatsapp-updates.ts");
+  const {getEligibleUpdateRecipients}=load("src/lib/whatsapp-updates.ts");
   const {getSocialHubData,createSocialPost}=load("src/lib/social.ts");
   const publicRoute=load("src/lib/routes/invite/[slug]/route.ts");
   const updatesRoute=load("src/lib/routes/weddings/[id]/updates/route.ts");
@@ -37,11 +37,21 @@ function load(file){
   const photo=await prisma.eventAsset.create({data:{weddingId:event.id,name:"private.jpg",mime:"image/jpeg",data:Buffer.from([255,216,255,217]),scope:"social"}});
   await prisma.wedding.update({where:{id:event.id},data:{setupDetails:JSON.stringify(normalizeEventSetup({groomName:"Test Groom",brideName:"Test Bride",card:{id:card.id,name:card.name,mime:card.mime}}))}});
   const people={}; let index=2;
-  for(const [key,status,optIn] of [["yes","yes",true],["maybe","maybe",true],["no","no",true],["pending","pending",true],["unconsented","yes",false],["coadmin","no",true],["race","yes",true],["optout","yes",true]]){
+  // Account-level consent is deliberately set for everyone: recipient rules
+  // require explicit event-level guest consent for the exact normalized number.
+  for(const [key,status,optIn] of [["yes","yes",true],["maybe","maybe",true],["no","no",true],["pending","pending",true],["unconsented","yes",false],["mismatch","yes","mismatch"],["coadmin","no",true],["race","yes",true],["optout","yes",true]]){
    const phone="+9198765432"+String(index++).padStart(2,"0");
-   const user=await prisma.user.create({data:{name:key,email:key+"@access.example.com",googleSub:"access-"+key,whatsappPhone:phone,whatsappConsentAt:optIn?new Date():null}});
-   const guest=await prisma.guest.create({data:{weddingId:event.id,name:key,phone,linkedUserId:user.id,inviteToken:"access-"+key,rsvpStatus:status,accessStatus:"approved",rsvpUpdatedAt:status==="pending"?null:new Date()}});
+   const user=await prisma.user.create({data:{name:key,email:key+"@access.example.com",googleSub:"access-"+key,whatsappPhone:phone,whatsappConsentAt:new Date()}});
+   const guest=await prisma.guest.create({data:{weddingId:event.id,name:key,phone,linkedUserId:user.id,inviteToken:"access-"+key,rsvpStatus:status,accessStatus:"approved",rsvpUpdatedAt:status==="pending"?null:new Date(),
+     whatsappConsentAt:optIn?new Date():null,whatsappConsentPhone:optIn==="mismatch"?"+919876543299":optIn?phone:null}});
    await prisma.eventMembership.create({data:{weddingId:event.id,userId:user.id,role:key==="coadmin"?"co_admin":"guest",membershipStatus:"active",linkedGuestId:guest.id}});
+   people[key]={user,guest};
+  }
+  for(const [key,membershipStatus,accountStatus] of [["unverified","active","pending"],["revoked","revoked","verified"]]){
+   const phone="+9198765432"+String(index++).padStart(2,"0");
+   const user=await prisma.user.create({data:{name:key,email:key+"@access.example.com",googleSub:"access-"+key,whatsappPhone:phone,whatsappConsentAt:new Date(),accountStatus}});
+   const guest=await prisma.guest.create({data:{weddingId:event.id,name:key,phone,linkedUserId:user.id,inviteToken:"access-"+key,rsvpStatus:"yes",accessStatus:"approved",rsvpUpdatedAt:new Date(),whatsappConsentAt:new Date(),whatsappConsentPhone:phone}});
+   await prisma.eventMembership.create({data:{weddingId:event.id,userId:user.id,role:"guest",membershipStatus,linkedGuestId:guest.id}});
    people[key]={user,guest};
   }
   await prisma.guest.create({data:{weddingId:event.id,name:"Owner",phone:owner.whatsappPhone,linkedUserId:owner.id,inviteToken:"access-owner",rsvpStatus:"maybe"}});
@@ -67,21 +77,20 @@ function load(file){
   assert.equal((await getSocialHubData(event.id,people.yes.user.id)).canManage,false);
   const wedding=mapWeddingToDTO(await prisma.wedding.findUnique({where:{id:event.id}}));
   const eligible=await getEligibleUpdateRecipients(wedding);
-  assert.deepEqual(eligible.map(row=>row.name).sort(),["Owner","coadmin","race","yes"]);
-  const update=await prisma.eventUpdate.create({data:{weddingId:event.id,authorUserId:owner.id,textContent:"Test update",publicationStatus:"published"}});
-  const originalCreate=prisma.whatsAppUpdateNotification.create.bind(prisma.whatsAppUpdateNotification);
-  prisma.whatsAppUpdateNotification.create=async args=>{
-   const row=await originalCreate(args);
-   if(args.data.guestId===people.race.guest.id) await prisma.guest.update({where:{id:people.race.guest.id},data:{rsvpStatus:"maybe"}});
-   return row;
-  };
-  const result=await broadcastEventUpdate({wedding,update:{...update,createdAt:update.createdAt.toISOString(),updatedAt:update.updatedAt.toISOString()}});
-  assert.equal(result.accepted,3);assert.deepEqual(sends.map(row=>row.name).sort(),["Owner","coadmin","yes"]);
-  assert.equal((await prisma.whatsAppUpdateNotification.findUnique({where:{updateId_guestId:{updateId:update.id,guestId:people.race.guest.id}}})).status,"cancelled");
+  assert.deepEqual(eligible.map(row=>row.name).sort(),["race","yes"],"Only verified, canonical, Yes, approved, consented, non-opted-out guests are eligible; organizers are not exempt");
+  const hubForOwner=await getSocialHubData(event.id,owner.id);
+  assert.equal(hubForOwner.broadcast.eligibleCount,2);
+  assert.equal(hubForOwner.broadcast.recipientCount,2);
+  assert.equal(hubForOwner.broadcast.deliveryEnabled,false);
+  assert.equal(sends.length,0,"Recipient counts never send messages");
+  await prisma.guest.update({where:{id:people.race.guest.id},data:{rsvpStatus:"maybe"}});
+  assert.deepEqual((await getEligibleUpdateRecipients(wedding)).map(row=>row.name),["yes"]);
+  await prisma.guest.update({where:{id:people.race.guest.id},data:{rsvpStatus:"yes"}});
   await prisma.guest.update({where:{id:people.yes.guest.id},data:{rsvpStatus:"no"}});
   assert.equal((await getWeddingAccess(event.id,people.yes.user.id)).canAccessSocial,false);
   await prisma.guest.update({where:{id:people.maybe.guest.id},data:{rsvpStatus:"yes"}});
   assert.equal((await getWeddingAccess(event.id,people.maybe.user.id)).canViewUpdates,true);
-  console.log("PASS: only Yes unlocks feed, updates and private media; public invitation stays open; owners/co-admins retain all permissions; duplicate Yes cannot bypass No; broadcast consent/opt-outs and last-moment RSVP changes enforced. All sends simulated.");
+  assert.deepEqual((await getEligibleUpdateRecipients(wedding)).map(row=>row.name).sort(),["maybe","race"]);
+  console.log("PASS: only Yes unlocks feed, updates and private media; public invitation stays open; owners/co-admins retain all permissions; duplicate Yes cannot bypass No; strict notification eligibility enforces consent, exact normalized number, verification, approval, membership and opt-outs. No messages sent.");
  } finally { await prisma.$disconnect();await database.cleanup(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

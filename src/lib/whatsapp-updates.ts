@@ -1,10 +1,12 @@
-// Server-only. Fan-out for host update broadcasts on WhatsApp.
-// Never auto-called: only runs when the host explicitly confirms notifyWhatsApp
-// for a specific update, and only when the update template is configured.
+// Server-only. Timeline post notification intents and the legacy direct
+// host-update sender. Publishing only prepares durable intent rows; no live
+// WhatsApp delivery runs from publishing in this release.
 import { randomBytes } from "node:crypto";
 import { prisma } from "./prisma";
 import { validateIdentifier } from "./contact-validation";
-import { accountGuest, canViewCelebration } from "./guest-access";
+import { getEligibleEventRecipients } from "./notification-recipients";
+import { postPath } from "./post-links";
+import { timelineNotificationConfig } from "./whatsapp-notification-config";
 import {
   sendWhatsAppUpdateNotification,
   whatsappConfig,
@@ -19,6 +21,7 @@ export type BroadcastResult =
       reason:
         | "template_not_configured"
         | "sender_not_configured"
+        | "template_not_applicable"
         | "no_recipients"
         | "error";
     };
@@ -26,31 +29,222 @@ export type BroadcastResult =
 const MAX_BROADCAST_RECIPIENTS = 250;
 const SEND_CONCURRENCY = 5;
 
-/** The count and actual sends use the same RSVP, role and explicit opt-in rules. */
-export async function getEligibleUpdateRecipients(wedding: Pick<WeddingDTO, "id" | "ownerUserId">, guestId?: string) {
-  const [guests, memberships, preferences] = await Promise.all([
-    prisma.guest.findMany({
-      where: { weddingId: wedding.id, linkedUser: { is: { accountStatus: "verified",  } } },
-      select: { id: true, name: true, phone: true, linkedUserId: true, rsvpStatus: true, accessStatus:true, accessRequestedAt:true, accessReviewedAt:true, whatsappConsentAt:true, whatsappConsentPhone:true, rsvpUpdatedAt: true, linkedUser: { select: { whatsappPhone: true, whatsappConsentAt: true } } },
-    }),
-    prisma.eventMembership.findMany({ where: { weddingId: wedding.id }, select: { userId: true, role: true, membershipStatus:true, linkedGuestId: true } }),
-    prisma.whatsAppRecipientState.findMany({ where: { senderPhoneNumberId: whatsappConfig().phoneNumberId, optedOut: true }, select: { recipient: true } }),
-  ]);
-  const organizers = new Set([wedding.ownerUserId, ...memberships.filter(row => row.membershipStatus === "active" && ["co_admin", "host"].includes(row.role)).map(row => row.userId)]);
-  const optedOut = new Set(preferences.map(row => row.recipient));
-  return guests.filter(guest => (!guestId || guest.id === guestId) && guest.id === accountGuest(guests, guest.linkedUserId!, memberships.find(row => row.userId === guest.linkedUserId)?.linkedGuestId)?.id && canViewCelebration(Boolean(guest.linkedUserId && organizers.has(guest.linkedUserId)), guest.rsvpStatus, memberships.find(row=>row.userId===guest.linkedUserId)?.membershipStatus === "revoked" ? "revoked" : guest.accessStatus))
-    .filter(guest => (guest.whatsappConsentAt && guest.whatsappConsentPhone === guest.linkedUser?.whatsappPhone) || (!guest.accessRequestedAt && !guest.accessReviewedAt && guest.linkedUser?.whatsappConsentAt))
-    .map(guest => ({ guestId: guest.id, name: guest.name, phone: guest.linkedUser?.whatsappPhone || guest.phone, consentAt: guest.whatsappConsentAt || guest.linkedUser!.whatsappConsentAt! }))
-    .flatMap(guest => {
-      try { const phone = validateIdentifier(guest.phone || "", "phone"); return optedOut.has(phone) ? [] : [{ ...guest, phone }]; }
-      catch { return []; }
-    });
+export type PostNotificationKind = "host_update" | "general_post";
+
+export type PostNotificationPreparation = {
+  status: "not_requested" | "prepared" | "no_eligible_recipients" | "error";
+  kind: PostNotificationKind;
+  eligibleCount: number;
+  preparedCount: number;
+  targetPath: string;
+  deliveryEnabled: boolean;
+  error?: string;
+};
+
+/** Only genuine event-information changes may use the host-update template. */
+export function notificationKindForUpdateCategory(
+  category?: string | null
+): PostNotificationKind {
+  return category === "schedule" || category === "logistics"
+    ? "host_update"
+    : "general_post";
 }
 
+/**
+ * The UI count, approval preparation and timeline intent preparation all use
+ * this single eligibility function. Owners/co-admins are not exempt: the guest
+ * record itself must be Yes, approved, linked to a verified account, have a
+ * valid normalized number and explicit consent for that exact number.
+ */
+export async function getEligibleUpdateRecipients(
+  wedding: Pick<WeddingDTO, "id" | "ownerUserId">,
+  guestId?: string
+) {
+  const rows = await getEligibleEventRecipients(
+    wedding.id,
+    guestId ? { guestId } : undefined
+  );
+  return rows.map((row) => ({
+    guestId: row.guestId,
+    name: row.name,
+    phone: row.phone,
+    consentAt: row.consentAt,
+  }));
+}
+
+/**
+ * Prepare one durable intent per eligible recipient only after a host-selected
+ * timeline post or announcement has been published. This function never sends
+ * a WhatsApp message and is idempotent per post/guest.
+ */
+export async function preparePostNotificationIntents(input: {
+  wedding: Pick<WeddingDTO, "id" | "slug">;
+  postId: string;
+  updateId?: string | null;
+  category?: string | null;
+  eventInformationUpdate?: boolean;
+  requested: boolean;
+}): Promise<PostNotificationPreparation> {
+  const kind: PostNotificationKind = input.eventInformationUpdate === true
+    ? "host_update"
+    : input.updateId ? notificationKindForUpdateCategory(input.category) : "general_post";
+  const targetPath = input.postId ? postPath(input.wedding.slug, input.postId) : "";
+  if (!input.requested) {
+    return {
+      status: "not_requested",
+      kind,
+      eligibleCount: 0,
+      preparedCount: 0,
+      targetPath,
+      deliveryEnabled: false,
+    };
+  }
+  try {
+    const recipients = await getEligibleEventRecipients(input.wedding.id);
+    if (!recipients.length) {
+      return {
+        status: "no_eligible_recipients",
+        kind,
+        eligibleCount: 0,
+        preparedCount: 0,
+        targetPath,
+        deliveryEnabled: false,
+      };
+    }
+    const config = whatsappConfig();
+    const deliveryConfig = timelineNotificationConfig(kind);
+    // The host-update template is approved only for changed event details.
+    // Social/photo activity uses its separate general-post template.
+    // Only organizer-authorized publishing routes can declare an information update.
+    const templateName =
+      kind === "host_update" ? config.updateTemplate || "memorica_wedding_host_update"
+        : deliveryConfig.ready ? deliveryConfig.template : null;
+    const templateLanguage = templateName ? config.language || "en_US" : null;
+    const result = await prisma.whatsAppUpdateNotification.createMany({
+      data: recipients.map((recipient) => ({
+        updateId: input.updateId ?? null,
+        postId: input.postId,
+        guestId: recipient.guestId,
+        recipient: recipient.phone,
+        consentAt: recipient.consentAt,
+        kind,
+        templateName,
+        templateLanguage,
+        targetPath,
+        status: "prepared",
+      })),
+      skipDuplicates: true,
+    });
+    return {
+      status: "prepared",
+      kind,
+      eligibleCount: recipients.length,
+      preparedCount: result.count,
+      targetPath,
+      deliveryEnabled: deliveryConfig.ready,
+    };
+  } catch (error) {
+    console.error("[Memorica notifications] Post notification intents failed.", {
+      postId: input.postId,
+      code:
+        error && typeof error === "object" && "code" in error
+          ? (error as { code?: string }).code || "unavailable"
+          : "unavailable",
+    });
+    return {
+      status: "error",
+      kind,
+      eligibleCount: 0,
+      preparedCount: 0,
+      targetPath,
+      deliveryEnabled: false,
+      error: "Notification records could not be prepared. The post was still published.",
+    };
+  }
+}
+
+/**
+ * Announcement publishing creates the EventUpdate and its mirrored SocialPost
+ * in one transaction. Resolve the mirrored post so the durable intent carries
+ * the same stable post permalink that a sign-in redirect preserves.
+ */
+export async function prepareUpdateNotificationIntents(input: {
+  wedding: Pick<WeddingDTO, "id" | "slug">;
+  update: Pick<EventUpdateDTO, "id" | "category">;
+  eventInformationUpdate?: boolean;
+  requested: boolean;
+}): Promise<PostNotificationPreparation> {
+  const kind = input.eventInformationUpdate === true
+    ? "host_update" : notificationKindForUpdateCategory(input.update.category);
+  if (!input.requested) {
+    return {
+      status: "not_requested",
+      kind,
+      eligibleCount: 0,
+      preparedCount: 0,
+      targetPath: "",
+      deliveryEnabled: false,
+    };
+  }
+  try {
+    const feedPost = await prisma.socialPost.findFirst({
+      where: {
+        sourceUpdateId: input.update.id,
+        weddingId: input.wedding.id,
+        space: "social",
+      },
+      select: { id: true },
+    });
+    if (!feedPost) {
+      return {
+        status: "error",
+        kind,
+        eligibleCount: 0,
+        preparedCount: 0,
+        targetPath: "",
+        deliveryEnabled: false,
+        error: "Notification records could not be prepared. The post was still published.",
+      };
+    }
+    return preparePostNotificationIntents({
+      wedding: input.wedding,
+      postId: feedPost.id,
+      updateId: input.update.id,
+      category: input.update.category,
+      eventInformationUpdate: input.eventInformationUpdate === true,
+      requested: true,
+    });
+  } catch (error) {
+    console.error("[Memorica notifications] Announcement feed link unavailable.", {
+      code:
+        error && typeof error === "object" && "code" in error
+          ? (error as { code?: string }).code || "unavailable"
+          : "unavailable",
+    });
+    return {
+      status: "error",
+      kind,
+      eligibleCount: 0,
+      preparedCount: 0,
+      targetPath: "",
+      deliveryEnabled: false,
+      error: "Notification records could not be prepared. The post was still published.",
+    };
+  }
+}
+
+/**
+ * Legacy direct host-update sender. It is no longer called by publishing
+ * routes; timeline publishing only prepares intents. The host-update template
+ * remains restricted to genuine event-detail changes.
+ */
 export async function broadcastEventUpdate(params: {
   wedding: WeddingDTO;
   update: EventUpdateDTO;
 }): Promise<BroadcastResult> {
+  if (notificationKindForUpdateCategory(params.update.category) !== "host_update") {
+    return { status: "skipped", reason: "template_not_applicable" };
+  }
   const config = whatsappConfig();
   if (!config.updateTemplateValid) {
     return { status: "skipped", reason: "template_not_configured" };
@@ -65,8 +259,12 @@ export async function broadcastEventUpdate(params: {
     return { status: "skipped", reason: "no_recipients" };
   }
 
+  const feedPost = await prisma.socialPost.findFirst({
+    where: { sourceUpdateId: params.update.id, weddingId: params.wedding.id },
+    select: { id: true },
+  });
   const feedUrl = new URL(
-    `/events/${params.wedding.slug}/social`,
+    feedPost ? postPath(params.wedding.slug, feedPost.id) : `/events/${params.wedding.slug}/social`,
     config.origin
   ).toString();
 

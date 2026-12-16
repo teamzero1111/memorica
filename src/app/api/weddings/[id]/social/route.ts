@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUserFromCookies } from "@/lib/auth";
+import { getWeddingAccess } from "@/lib/db";
 import {
   addSocialComment,
   createSocialPost,
@@ -9,6 +10,10 @@ import {
   toggleSocialReaction,
   WhatsAppNumberRequiredError,
 } from "@/lib/social";
+import {
+  preparePostNotificationIntents,
+  type PostNotificationPreparation,
+} from "@/lib/whatsapp-updates";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +58,11 @@ export async function GET(
         : rawSubEvent === "overall"
         ? null
         : rawSubEvent;
-    const data = await getSocialHubData(params.id, user.id, { subEventId });
+    const focusPostId = req.nextUrl.searchParams.get("postId");
+    const data = await getSocialHubData(params.id, user.id, {
+      subEventId,
+      ...(focusPostId ? { focusPostId } : {}),
+    });
     return NextResponse.json(data);
   } catch (err) {
     return hubErrorResponse(err);
@@ -69,6 +78,7 @@ export async function POST(
   try {
     const body = await req.json();
     let pendingSubmission = false;
+    let notification: PostNotificationPreparation | null = null;
     if (body.action === "comment") {
       await addSocialComment({
         weddingIdOrSlug: params.id,
@@ -101,9 +111,26 @@ export async function POST(
         subEventId: body.subEventId || null,
       });
       pendingSubmission = created.status === "pending";
+      // Only an organizer's published (approved) post can prepare intents.
+      // Guest posts, pending posts, edits, reactions, comments and moderation
+      // never enter this branch.
+      if (body.notifyWhatsApp === true && created.space === "social" && created.status === "approved") {
+        const access = await getWeddingAccess(params.id, user.id);
+        if (access.canManage && access.wedding) {
+          notification = await preparePostNotificationIntents({
+            wedding: access.wedding,
+            postId: created.id,
+            requested: true,
+            eventInformationUpdate: body.eventInformationUpdate === true,
+          });
+        }
+      }
     }
     const data = await getSocialHubData(params.id, user.id);
-    return NextResponse.json({ ...data, pendingSubmission }, { status: 201 });
+    return NextResponse.json(
+      { ...data, pendingSubmission, ...(notification ? { notification } : {}) },
+      { status: 201 }
+    );
   } catch (err) {
     if (err instanceof WhatsAppNumberRequiredError) {
       return NextResponse.json(

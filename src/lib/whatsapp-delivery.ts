@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { WhatsAppInvitation, WhatsAppUpdateNotification, GuestApprovalNotification } from "@prisma/client";
 import { prisma } from "./prisma";
 import { applyInvitationReport } from "./whatsapp-retries";
+import { recordNotificationRestriction } from "./whatsapp-recipient-restrictions";
 
 export function deliveryReportingConfig() {
   const appSecret = (process.env.WHATSAPP_APP_SECRET || "").trim();
@@ -90,6 +91,9 @@ export async function applyDeliveryReports(payload: unknown) {
             !predecessors[reportStatus].includes(delivery.status)) break;
           const where = {id:delivery.id,status:delivery.status,messageId:delivery.messageId,attemptToken:delivery.attemptToken};
           const data = {status:reportStatus,messageId,statusAt,error:reportStatus === "failed" ? failureMessage(item.errors) : null};
+          // Persist a provider opt-out before advancing the report. If this
+          // write fails, Meta's retry can safely apply both changes again.
+          if (reportStatus === "failed" && !invitation) await recordNotificationRestriction(config.phoneNumberId, delivery.recipient, errorCode);
           const result = invitation
             ? await prisma.whatsAppInvitation.updateMany({where,data})
             : notification ? await prisma.whatsAppUpdateNotification.updateMany({where,data}) : await prisma.guestApprovalNotification.updateMany({where,data});

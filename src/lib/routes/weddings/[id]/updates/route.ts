@@ -9,7 +9,7 @@ import {
   trackAnalyticsEvent,
 } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
-import { broadcastEventUpdate } from "@/lib/whatsapp-updates";
+import { prepareUpdateNotificationIntents } from "@/lib/whatsapp-updates";
 import { UpdateCategory } from "@/lib/types";
 
 export async function GET(
@@ -110,12 +110,13 @@ export async function POST(
 
   try {
     const body = await req.json();
-    const { textContent, category, isPinned, subEventId, notifyWhatsApp } = body as {
+    const { textContent, category, isPinned, subEventId, notifyWhatsApp, eventInformationUpdate } = body as {
       textContent?: string;
       category?: UpdateCategory;
       isPinned?: boolean;
       subEventId?: string | null;
       notifyWhatsApp?: boolean;
+      eventInformationUpdate?: boolean;
     };
 
     const update = await createEventUpdate({
@@ -127,17 +128,17 @@ export async function POST(
       subEventId: subEventId ?? null,
     });
 
-    const broadcast = notifyWhatsApp === true
-      ? await broadcastEventUpdate({ wedding: access.wedding, update }).catch((error) => {
-          console.error("[Memorica updates] WhatsApp broadcast failed.", {
-            updateId: update.id,
-            code: error && typeof error === "object" && "code" in error ? (error as { code?: string }).code : "unavailable",
-          });
-          return { status: "skipped" as const, reason: "error" as const };
-        })
-      : { status: "not_requested" as const };
+    // Publishing only prepares durable notification intents when the host opted
+    // in. No WhatsApp message is sent from this request, and preparation
+    // failure cannot undo the published announcement.
+    const notification = await prepareUpdateNotificationIntents({
+      wedding: access.wedding,
+      update,
+      requested: notifyWhatsApp === true,
+      eventInformationUpdate: eventInformationUpdate === true,
+    });
 
-    return NextResponse.json({ update, broadcast }, { status: 201 });
+    return NextResponse.json({ update, notification }, { status: 201 });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to publish update.";

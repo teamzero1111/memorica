@@ -6,6 +6,7 @@ function load(file){const name=path.resolve(file);if(cache.has(name))return cach
  database.setup();const {prisma}=load("src/lib/prisma.ts");
  try{
   Object.assign(process.env,{WHATSAPP_PHONE_NUMBER_ID:"123456789",WHATSAPP_ACCESS_TOKEN:"synthetic-test-only",WHATSAPP_API_VERSION:"v25.0",MEMORICA_PUBLIC_URL:"https://memorica.example",WHATSAPP_APPROVAL_TEMPLATE:"memorica_guest_access_approved",WHATSAPP_APPROVAL_TEMPLATE_LANGUAGE:"en_US",WHATSAPP_APPROVAL_TEMPLATE_APPROVED:"false"});
+  process.env.WHATSAPP_NOTIFICATIONS_START_AT=new Date(Date.now()-24*60*60*1000).toISOString();
   const db=load("src/lib/db.ts"),rsvp=load("src/lib/guest-rsvp.ts"),approval=load("src/lib/guest-approvals.ts"),outbox=load("src/lib/whatsapp-approvals.ts"),delivery=load("src/lib/whatsapp-delivery.ts");
   const api=load("src/app/api/weddings/[id]/approvals/route.ts"),invite=load("src/lib/routes/invite/[slug]/route.ts"),media=load("src/lib/routes/media/route.ts");
   const owner=await prisma.user.create({data:{name:"Host",email:"approval-host@gmail.com",googleSub:"approval-host"}});
@@ -38,6 +39,151 @@ function load(file){const name=path.resolve(file);if(cache.has(name))return cach
   const conflict=await makeUser("SamePhone","+919876543219");await rsvp.submitSignedInRsvp(conflict.id,event.slug,{rsvpStatus:"yes",arrivalLater:true});assert.equal((await db.getWeddingAccess(event.id,conflict.id)).canAccessSocial,false,"Typing an approved guest's phone cannot inherit access");
   await db.resetGuestInvitationClaim({weddingId:event.id,actorUserId:owner.id,guestId:id});assert.equal((await prisma.guest.findUnique({where:{id}})).accessStatus,"pending","Resetting a claim also resets approval");
   assert.equal((await db.getWeddingAccess(event.id,owner.id)).canManage,true);assert.equal((await db.getWeddingAccess(event.id,coadmin.id)).canAccessSocial,true);
-  console.log("PASS: common-link RSVP is single and pending; host/co-admin review, private-media gating, concurrent approval/outbox dedupe, configuration gate, early delivery reports, revocation, attendance changes, consent/phone changes and account conflicts. All sends simulated.");
+
+  // Pending or declined requests never produce notification records.
+  const declinedUser=await makeUser("PendingDecline","+919876543230");
+  await rsvp.submitSignedInRsvp(declinedUser.id,event.slug,{rsvpStatus:"yes",arrivalLater:true,whatsappOptIn:true});
+  const declinedGuest=await prisma.guest.findFirst({where:{weddingId:event.id,linkedUserId:declinedUser.id}});
+  assert.equal(await prisma.guestApprovalNotification.count({where:{guestId:declinedGuest.id}}),0,"Pending requests are never notified");
+  await approval.reviewGuestApprovals({eventId:event.id,actorId:owner.id,guestIds:[declinedGuest.id],decision:"decline"});
+  assert.equal((await prisma.guest.findUnique({where:{id:declinedGuest.id}})).accessStatus,"declined");
+  assert.equal(await prisma.guestApprovalNotification.count({where:{guestId:declinedGuest.id}}),0,"Declined requests are never notified");
+
+  // Notification preparation failure cannot roll back the access decision, and
+  // a repeated approval click retries idempotently.
+  const outageUser=await makeUser("OutageGuest","+919876543231");
+  await rsvp.submitSignedInRsvp(outageUser.id,event.slug,{rsvpStatus:"yes",arrivalLater:true,whatsappOptIn:true});
+  const outageGuest=await prisma.guest.findFirst({where:{weddingId:event.id,linkedUserId:outageUser.id}});
+  const originalCreateMany=prisma.guestApprovalNotification.createMany.bind(prisma.guestApprovalNotification);
+  prisma.guestApprovalNotification.createMany=async()=>{throw new Error("simulated notification outage");};
+  try {
+    await approval.reviewGuestApprovals({eventId:event.id,actorId:owner.id,guestIds:[outageGuest.id],decision:"approve"});
+  } finally {
+    prisma.guestApprovalNotification.createMany=originalCreateMany;
+  }
+  assert.equal((await db.getWeddingAccess(event.id,outageUser.id)).canAccessSocial,true,"Approval survives notification preparation failure");
+  assert.equal(await prisma.guestApprovalNotification.count({where:{guestId:outageGuest.id}}),0);
+  await approval.reviewGuestApprovals({eventId:event.id,actorId:owner.id,guestIds:[outageGuest.id],decision:"approve"});
+  assert.equal(await prisma.guestApprovalNotification.count({where:{guestId:outageGuest.id}}),1,"Repeated approval retries a missing notification once");
+  await approval.reviewGuestApprovals({eventId:event.id,actorId:owner.id,guestIds:[outageGuest.id],decision:"approve"});
+  assert.equal(await prisma.guestApprovalNotification.count({where:{guestId:outageGuest.id}}),1,"Repeated approval never duplicates notifications");
+
+
+  // Host-triggered retry recovers failed preparation without changing access,
+  // RSVP or approvalVersion, and it never calls the messaging transport.
+  process.env.WHATSAPP_APPROVAL_TEMPLATE_APPROVED="false";
+  const retryUser=await makeUser("RetryGuest","+919876543232");
+  await rsvp.submitSignedInRsvp(retryUser.id,event.slug,{rsvpStatus:"yes",arrivalLater:true,whatsappOptIn:true});
+  const retryGuest=await prisma.guest.findFirstOrThrow({where:{weddingId:event.id,linkedUserId:retryUser.id}});
+  prisma.guestApprovalNotification.createMany=async()=>{throw new Error("simulated notification outage");};
+  try {
+    await approval.reviewGuestApprovals({eventId:event.id,actorId:owner.id,guestIds:[retryGuest.id],decision:"approve"});
+  } finally {
+    prisma.guestApprovalNotification.createMany=originalCreateMany;
+  }
+  assert.equal((await db.getWeddingAccess(event.id,retryUser.id)).canAccessSocial,true,"Approval succeeds while preparation fails");
+  assert.equal(await prisma.guestApprovalNotification.count({where:{guestId:retryGuest.id}}),0);
+  const beforeRetry=await prisma.guest.findUniqueOrThrow({where:{id:retryGuest.id}});
+  assert.equal(beforeRetry.accessStatus,"approved");
+  assert.equal(beforeRetry.rsvpStatus,"yes");
+  const approvalVersion=beforeRetry.approvalVersion;
+  const originalFetch=global.fetch;let fetchCalls=0;
+  global.fetch=async()=>{fetchCalls++;throw new Error("Retry must not send a WhatsApp message");};
+  const retryPost=guestId=>api.POST(new NextRequest("https://memorica.example/api/weddings/"+event.id+"/approvals",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"retry_notification",guestId})}),{params:{id:event.id}});
+  try {
+    currentUser=owner;
+    const listedBefore=await api.GET(new NextRequest("https://memorica.example/api/weddings/"+event.id+"/approvals"),{params:{id:event.id}});
+    const listedBeforeBody=await listedBefore.json();
+    const missing=listedBeforeBody.requests.find(row=>row.id===retryGuest.id);
+    assert.equal(missing.notification,null);
+    assert.equal(missing.notificationEligible,true);
+    assert.equal(missing.notificationNeedsPreparation,true,"Approved eligible guest without a current notification exposes retry readiness");
+    currentUser=guest;
+    let response=await retryPost(retryGuest.id);
+    assert.equal(response.status,403,"Only the owner or an authorized co-admin can retry notification preparation");
+    currentUser=coadmin;
+    response=await retryPost(retryGuest.id);
+    assert.equal(response.status,200);
+    let body=await response.json();
+    assert.equal(body.retry.status,"prepared");
+    assert.equal(body.retry.notificationStatus,"waiting_configuration");
+    assert.equal(fetchCalls,0,"Retries prepare records only and never send");
+    const listed=body.requests.find(row=>row.id===retryGuest.id);
+    assert.equal(listed.notification.status,"waiting_configuration");
+    assert.equal(listed.notificationNeedsPreparation,false);
+    const preparedRow=await prisma.guestApprovalNotification.findUniqueOrThrow({where:{guestId_approvalVersion:{guestId:retryGuest.id,approvalVersion}}});
+    assert.equal(preparedRow.status,"waiting_configuration");
+    const afterRetry=await prisma.guest.findUniqueOrThrow({where:{id:retryGuest.id}});
+    assert.equal(afterRetry.accessStatus,"approved");
+    assert.equal(afterRetry.rsvpStatus,"yes");
+    assert.equal(afterRetry.approvalVersion,approvalVersion,"Retry never changes the approval version");
+    currentUser=owner;
+    response=await retryPost(retryGuest.id);
+    body=await response.json();
+    assert.equal(body.retry.status,"already_prepared");
+    assert.equal(await prisma.guestApprovalNotification.count({where:{guestId:retryGuest.id}}),1,"Existing notification is not duplicated or reset");
+    await prisma.guestApprovalNotification.update({where:{id:preparedRow.id},data:{status:"delivered"}});
+    response=await retryPost(retryGuest.id);
+    body=await response.json();
+    assert.equal(body.retry.status,"already_prepared");
+    assert.equal(body.retry.notificationStatus,"delivered");
+    assert.equal((await prisma.guestApprovalNotification.findUniqueOrThrow({where:{id:preparedRow.id}})).status,"delivered","Processed notifications are never reset by retry");
+    assert.equal(afterRetry.approvalVersion,approvalVersion);
+
+    // Concurrent retries collapse onto the unique (guestId, approvalVersion) row.
+    const raceUser=await makeUser("RetryRace","+919876543233");
+    await rsvp.submitSignedInRsvp(raceUser.id,event.slug,{rsvpStatus:"yes",arrivalLater:true,whatsappOptIn:true});
+    const raceGuest=await prisma.guest.findFirstOrThrow({where:{weddingId:event.id,linkedUserId:raceUser.id}});
+    prisma.guestApprovalNotification.createMany=async()=>{throw new Error("simulated notification outage");};
+    try {
+      await approval.reviewGuestApprovals({eventId:event.id,actorId:owner.id,guestIds:[raceGuest.id],decision:"approve"});
+    } finally {
+      prisma.guestApprovalNotification.createMany=originalCreateMany;
+    }
+    const raceVersion=(await prisma.guest.findUniqueOrThrow({where:{id:raceGuest.id}})).approvalVersion;
+    const raceResults=await Promise.all([retryPost(raceGuest.id),retryPost(raceGuest.id)]);
+    const raceBodies=await Promise.all(raceResults.map(result=>result.json()));
+    assert.deepEqual(raceBodies.map(result=>result.retry.status).sort(),["already_prepared","prepared"]);
+    assert.equal(await prisma.guestApprovalNotification.count({where:{guestId:raceGuest.id,approvalVersion:raceVersion}}),1,"Concurrent retries create one notification record");
+    assert.equal(fetchCalls,0);
+
+    // Ineligible approved guests are rejected without creating a record.
+    const noConsentUser=await makeUser("NoConsentRetry","+919876543234");
+    await rsvp.submitSignedInRsvp(noConsentUser.id,event.slug,{rsvpStatus:"yes",arrivalLater:true,whatsappOptIn:false});
+    const noConsentGuest=await prisma.guest.findFirstOrThrow({where:{weddingId:event.id,linkedUserId:noConsentUser.id}});
+    await approval.reviewGuestApprovals({eventId:event.id,actorId:owner.id,guestIds:[noConsentGuest.id],decision:"approve"});
+    assert.equal(await prisma.guestApprovalNotification.count({where:{guestId:noConsentGuest.id}}),0);
+    const noConsentBefore=await prisma.guest.findUniqueOrThrow({where:{id:noConsentGuest.id}});
+    response=await retryPost(noConsentGuest.id);
+    body=await response.json();
+    assert.equal(body.retry.status,"no_longer_eligible");
+    assert.equal(await prisma.guestApprovalNotification.count({where:{guestId:noConsentGuest.id}}),0);
+    const noConsentAfter=await prisma.guest.findUniqueOrThrow({where:{id:noConsentGuest.id}});
+    assert.equal(noConsentAfter.approvalVersion,noConsentBefore.approvalVersion);
+    assert.equal(noConsentAfter.accessStatus,"approved");
+
+    // A preparation error is reported honestly, not as success.
+    const failRetryUser=await makeUser("RetryFail","+919876543235");
+    await rsvp.submitSignedInRsvp(failRetryUser.id,event.slug,{rsvpStatus:"yes",arrivalLater:true,whatsappOptIn:true});
+    const failRetryGuest=await prisma.guest.findFirstOrThrow({where:{weddingId:event.id,linkedUserId:failRetryUser.id}});
+    prisma.guestApprovalNotification.createMany=async()=>{throw new Error("simulated notification outage");};
+    try {
+      await approval.reviewGuestApprovals({eventId:event.id,actorId:owner.id,guestIds:[failRetryGuest.id],decision:"approve"});
+      response=await retryPost(failRetryGuest.id);
+      body=await response.json();
+      assert.equal(body.retry.status,"preparation_failed","Retry errors are not reported as prepared");
+      assert.equal(await prisma.guestApprovalNotification.count({where:{guestId:failRetryGuest.id}}),0);
+      const failGuest=await prisma.guest.findUniqueOrThrow({where:{id:failRetryGuest.id}});
+      assert.equal(failGuest.accessStatus,"approved");
+    } finally {
+      prisma.guestApprovalNotification.createMany=originalCreateMany;
+    }
+    assert.equal(fetchCalls,0,"No real WhatsApp transport call was made during any retry");
+  } finally {
+    global.fetch=originalFetch;
+    currentUser=owner;
+  }
+
+  console.log("PASS: common-link RSVP is single and pending; host/co-admin review, private-media gating, concurrent approval/outbox dedupe, configuration gate, early delivery reports, revocation, attendance changes, consent/phone changes and account conflicts; pending/declined requests are never notified and approval survives notification failures; host retry recovers preparation without changing access/version, dedupes concurrent retries, rejects unauthorized/ineligible guests and never sends. All sends simulated.");
  }finally{await prisma.$disconnect();await database.cleanup();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

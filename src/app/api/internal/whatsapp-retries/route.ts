@@ -1,5 +1,4 @@
 import { handleSchedule } from "@vercel/schedules";
-import { runApprovalNotifications } from "@/lib/whatsapp-approvals";
 import { runInvitationRetries } from "@/lib/whatsapp-retries";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +10,6 @@ export const maxDuration = 240;
 export const POST = handleSchedule(async metadata => {
   if (process.env.VERCEL_ENV !== "production" || metadata.name !== "whatsapp-invitation-retries") return;
   try {
-    const results = await Promise.allSettled([runInvitationRetries(),runApprovalNotifications()]);
-    if (results.some(result=>result.status === "rejected")) throw new Error("A messaging queue could not be processed.");
+    await runInvitationRetries();
   } catch { throw new Error("The retry worker is temporarily unavailable. Waiting invitations remain queued."); }
 });

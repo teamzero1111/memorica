@@ -1,8 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { backfillUserWhatsAppPhone, getWeddingAccess } from "./db";
-import { whatsappConfig } from "./whatsapp";
 import { getEligibleUpdateRecipients } from "./whatsapp-updates";
+import { timelineNotificationConfig } from "./whatsapp-notification-config";
 import {
   normalizeGuestGroup,
   SocialReactionId,
@@ -49,6 +49,7 @@ export interface HubPostOptions {
   status?: "approved" | "pending" | "any";
   includePendingMine?: boolean;
   subEvents?: { id: string; name: string }[];
+  focusPostId?: string;
 }
 
 export async function formatSocialPosts(
@@ -91,7 +92,37 @@ export async function formatSocialPosts(
     take: 80,
   });
 
-  return rows.map((p) => {
+  let focusRow: (typeof rows)[number] | null = null;
+  if (
+    options?.focusPostId &&
+    !rows.some((post) => post.id === options.focusPostId) &&
+    (options.subEventId === undefined)
+  ) {
+    const candidate = await prisma.socialPost.findFirst({
+      where: { id: options.focusPostId, weddingId, space },
+      include: {
+        author: { select: { name: true, avatarUrl: true } },
+        comments: {
+          include: { author: { select: { name: true, avatarUrl: true } } },
+          orderBy: { createdAt: "asc" },
+        },
+        reactions: true,
+      },
+    });
+    const visible =
+      candidate &&
+      (options.status === "any" ||
+        (options.status === "pending"
+          ? candidate.status === "pending"
+          : candidate.status === "approved" ||
+            (Boolean(options.includePendingMine) &&
+              candidate.status === "pending" &&
+              candidate.authorUserId === viewerUserId)));
+    if (visible) focusRow = candidate;
+  }
+  const allRows = focusRow ? [focusRow, ...rows] : rows;
+
+  return allRows.map((p) => {
     const counts: Record<SocialReactionId, number> = { ...EMPTY_REACTIONS };
     const mine: SocialReactionId[] = [];
     for (const r of p.reactions) {
@@ -139,7 +170,7 @@ export async function formatSocialPosts(
 export async function getSocialHubData(
   weddingIdOrSlug: string,
   userId: string,
-  options?: { subEventId?: string | null }
+  options?: { subEventId?: string | null; focusPostId?: string | null }
 ): Promise<{
   wedding: WeddingDTO;
   detailedRole: string;
@@ -148,7 +179,13 @@ export async function getSocialHubData(
   posts: SocialPostDTO[];
   pendingPosts: SocialPostDTO[];
   subEvents: { id: string; name: string }[];
-  broadcast: { templateConfigured: boolean; recipientCount: number } | null;
+  broadcast: {
+    templateConfigured: boolean;
+    recipientCount: number;
+    eligibleCount: number;
+    deliveryEnabled: boolean;
+    hostUpdateDeliveryEnabled: boolean;
+  } | null;
   attendees: PlannedGuestAttendanceDTO[];
   photos: SharedPhotoDTO[];
   stats: {
@@ -180,6 +217,7 @@ export async function getSocialHubData(
       subEventId: options?.subEventId,
       includePendingMine: true,
       subEvents,
+      ...(options?.focusPostId ? { focusPostId: options.focusPostId } : {}),
     }),
     access.canManage
       ? formatSocialPosts(weddingId, "social", userId, {
@@ -244,13 +282,18 @@ export async function getSocialHubData(
   let broadcast: {
     templateConfigured: boolean;
     recipientCount: number;
+    eligibleCount: number;
+    deliveryEnabled: boolean;
+    hostUpdateDeliveryEnabled: boolean;
   } | null = null;
   if (access.canManage) {
-    const config = whatsappConfig();
     const rows = await getEligibleUpdateRecipients(access.wedding);
     broadcast = {
-      templateConfigured: !config.missing.length && config.updateTemplateValid,
+      templateConfigured: timelineNotificationConfig("general_post").ready,
       recipientCount: rows.length,
+      eligibleCount: rows.length,
+      deliveryEnabled: timelineNotificationConfig("general_post").ready,
+      hostUpdateDeliveryEnabled: timelineNotificationConfig("host_update").ready,
     };
   }
 

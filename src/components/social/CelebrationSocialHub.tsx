@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Calendar,
@@ -26,14 +26,50 @@ import {
   formatWeddingDateRange,
 } from "@/lib/types";
 
+type PostNotificationPreparation = {
+  status: "not_requested" | "prepared" | "no_eligible_recipients" | "error";
+  kind?: string;
+  eligibleCount?: number;
+  preparedCount?: number;
+  targetPath?: string;
+  deliveryEnabled?: boolean;
+  error?: string;
+};
+
 interface HubData {
   wedding: WeddingDTO;
   canManage: boolean;
   posts: SocialPostDTO[];
   pendingPosts?: SocialPostDTO[];
   subEvents?: { id: string; name: string }[];
-  broadcast?: { templateConfigured: boolean; recipientCount: number } | null;
+  broadcast?: {
+    templateConfigured: boolean;
+    recipientCount: number;
+    eligibleCount?: number;
+    deliveryEnabled?: boolean;
+    hostUpdateDeliveryEnabled?: boolean;
+  } | null;
   pendingSubmission?: boolean;
+  notification?: PostNotificationPreparation;
+}
+
+function postNotificationNotice(
+  publishedMessage: string,
+  preparation: PostNotificationPreparation | undefined
+): string {
+  if (preparation?.status === "prepared") {
+    const prepared = preparation.preparedCount ?? 0;
+    return preparation.deliveryEnabled
+      ? `${publishedMessage} ${prepared} WhatsApp notification${prepared === 1 ? "" : "s"} queued for delivery. Delivery is confirmed separately.`
+      : `${publishedMessage} ${prepared} notification${prepared === 1 ? "" : "s"} saved. WhatsApp delivery is waiting for setup; no messages have been sent.`;
+  }
+  if (preparation?.status === "no_eligible_recipients") {
+    return `${publishedMessage} No guests currently meet the WhatsApp notification rules, so no notifications were prepared.`;
+  }
+  if (preparation?.status === "error") {
+    return `${publishedMessage} WhatsApp notification records could not be prepared. No WhatsApp messages have been sent.`;
+  }
+  return publishedMessage;
 }
 
 type CeremonyFilter = "all" | "overall" | string;
@@ -41,10 +77,12 @@ type CeremonyFilter = "all" | "overall" | string;
 export default function CelebrationSocialHub({
   slugOrId,
   embedded = false,
+  focusPostId,
   onPendingCountChange,
 }: {
   slugOrId: string;
   embedded?: boolean;
+  focusPostId?: string;
   onPendingCountChange?: (count: number) => void;
 }) {
   const { user, openAuthModal } = useAuth();
@@ -56,7 +94,13 @@ export default function CelebrationSocialHub({
   const [broadcast, setBroadcast] = useState<{
     templateConfigured: boolean;
     recipientCount: number;
+    eligibleCount?: number;
+    deliveryEnabled?: boolean;
+    hostUpdateDeliveryEnabled?: boolean;
   } | null>(null);
+  const scrolledFocusRef = useRef<string | null>(null);
+  const loadedFocusRef = useRef<string | null>(null);
+  const requestSeqRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -67,6 +111,7 @@ export default function CelebrationSocialHub({
   const [postMediaId, setPostMediaId] = useState<string | null>(null);
   const [postSubEventId, setPostSubEventId] = useState("");
   const [announcePinned, setAnnouncePinned] = useState(false);
+  const [eventInformationUpdate, setEventInformationUpdate] = useState(false);
   const [notifyWhatsApp, setNotifyWhatsApp] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -87,40 +132,65 @@ export default function CelebrationSocialHub({
 
   const load = useCallback(
     async (filter: CeremonyFilter = ceremonyFilter) => {
+      const requestId = ++requestSeqRef.current;
+      const activeFocus = focusPostId || null;
       setLoading(true);
       setErrorCode(null);
       setErrorMessage(null);
       try {
-        const query =
-          filter === "all"
-            ? ""
-            : `?subEventId=${encodeURIComponent(filter === "overall" ? "overall" : filter)}`;
-        const res = await fetch(`/api/weddings/${slugOrId}/social${query}`, {
+        const query = new URLSearchParams();
+        if (filter !== "all") {
+          query.set("subEventId", filter === "overall" ? "overall" : filter);
+        }
+        if (activeFocus) query.set("postId", activeFocus);
+        const queryString = query.toString();
+        const res = await fetch(
+          `/api/weddings/${slugOrId}/social${queryString ? `?${queryString}` : ""}`,
+          {
           cache: "no-store",
           credentials: "same-origin",
           headers: { ...encodeUserHintHeader(user) },
         });
         const data = await res.json();
+        // Ignore stale responses when the event, filter or selected post changed.
+        if (requestId !== requestSeqRef.current) return;
         if (!res.ok) {
+          loadedFocusRef.current = null;
           setErrorCode(data.code || (res.status === 401 ? "AUTH_REQUIRED" : "ERROR"));
           setErrorMessage(data.error || "Unable to open celebration feed.");
           return;
         }
         applyHubData(data);
+        loadedFocusRef.current = activeFocus;
       } catch {
+        if (requestId !== requestSeqRef.current) return;
+        loadedFocusRef.current = null;
         setErrorCode("ERROR");
         setErrorMessage("Failed to load celebration feed.");
       } finally {
-        setLoading(false);
+        if (requestId === requestSeqRef.current) setLoading(false);
       }
     },
-    [slugOrId, user, applyHubData, ceremonyFilter]
+    [slugOrId, user, applyHubData, ceremonyFilter, focusPostId]
   );
 
   useEffect(() => {
-    load("all");
+    scrolledFocusRef.current = null;
+    setCeremonyFilter("all");
+    void load("all");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slugOrId, user?.id]);
+  }, [slugOrId, user?.id, focusPostId]);
+
+  useEffect(() => {
+    if (!focusPostId || loading || loadedFocusRef.current !== focusPostId) return;
+    if (scrolledFocusRef.current === focusPostId) return;
+    if (!posts.some((post) => post.id === focusPostId)) return;
+    const element = document.getElementById(`post-${focusPostId}`);
+    if (!element) return;
+    scrolledFocusRef.current = focusPostId;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    element.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  }, [focusPostId, loading, posts]);
 
   useEffect(() => {
     onPendingCountChange?.(pendingPosts.length);
@@ -191,32 +261,27 @@ export default function CelebrationSocialHub({
             textContent: postContent,
             subEventId: postSubEventId || null,
             isPinned: announcePinned,
+            category: "announcement",
+            eventInformationUpdate,
             notifyWhatsApp,
           }),
         });
-        const data = await res.json().catch(() => ({}));
+        const data = (await res.json().catch(() => ({}))) as {
+          update?: unknown;
+          notification?: PostNotificationPreparation;
+          error?: string;
+        };
         if (!res.ok) throw new Error(data.error || "Could not publish announcement.");
         setPostContent("");
         setAnnouncePinned(false);
+        setEventInformationUpdate(false);
         setNotifyWhatsApp(false);
-        const b = data.broadcast as
-          | { status: string; attempted?: number; accepted?: number; reason?: string }
-          | undefined;
-        if (b?.status === "sent") {
-          setNotice(
-            `Announcement posted to the feed. WhatsApp update sent to ${b.accepted ?? 0} of ${b.attempted ?? 0} guests.`
-          );
-        } else if (b?.status === "skipped" && b.reason === "template_not_configured") {
-          setNotice(
-            "Announcement posted to the feed. WhatsApp alerts aren't configured yet, so no messages were sent."
-          );
-        } else if (b?.status === "skipped" && b.reason === "no_recipients") {
-          setNotice(
-            "Announcement posted to the feed. No invited guests have a WhatsApp number on file yet."
-          );
-        } else {
-          setNotice("Announcement posted to the celebration feed!");
-        }
+        setNotice(
+          postNotificationNotice(
+            "Announcement posted to the celebration feed.",
+            data.notification
+          )
+        );
         await load(ceremonyFilter);
       } else {
         const res = await fetch(`/api/weddings/${wedding.id}/social`, {
@@ -231,6 +296,8 @@ export default function CelebrationSocialHub({
             content: postContent,
             mediaAssetId: postMediaId,
             subEventId: postSubEventId || null,
+            notifyWhatsApp: canManage && notifyWhatsApp,
+            eventInformationUpdate: canManage && eventInformationUpdate,
           }),
         });
         const data = (await res.json().catch(() => ({}))) as HubData & { error?: string };
@@ -238,12 +305,19 @@ export default function CelebrationSocialHub({
         applyHubData(data);
         setPostContent("");
         setPostMediaId(null);
+        setNotifyWhatsApp(false);
+        setEventInformationUpdate(false);
         if (data.pendingSubmission) {
           setNotice(
             "Thank you! Your post was sent to the host and will appear here once approved."
           );
         } else {
-          setNotice("Posted to the celebration wall!");
+          setNotice(
+            postNotificationNotice(
+              "Post shared with the celebration.",
+              data.notification
+            )
+          );
         }
       }
     } catch (err) {
@@ -407,7 +481,10 @@ export default function CelebrationSocialHub({
   }
 
   const isAnnouncementComposer = canManage && composerMode === "announcement";
-  const broadcastReady = Boolean(broadcast?.templateConfigured);
+  const selectedDeliveryEnabled = eventInformationUpdate
+    ? broadcast?.hostUpdateDeliveryEnabled : broadcast?.deliveryEnabled;
+  const eligibleNotificationCount =
+    broadcast?.eligibleCount ?? broadcast?.recipientCount ?? 0;
 
   return (
     <div className={`mood-${wedding.moodTheme} ${embedded ? "space-y-5" : "mx-auto max-w-4xl px-4 py-6 sm:py-8 space-y-6"}`}>
@@ -662,6 +739,7 @@ export default function CelebrationSocialHub({
           />
         </div>
 
+
         {postMediaId && !isAnnouncementComposer && (
           <div className="relative rounded-xl overflow-hidden border border-stone-200 bg-stone-50">
             <img
@@ -697,34 +775,43 @@ export default function CelebrationSocialHub({
           </label>
         )}
 
-        {isAnnouncementComposer && (
+        {canManage && (
           <div className="space-y-2 rounded-xl bg-stone-50 border border-stone-200 p-3">
-            <label className="flex items-center gap-2 text-xs font-semibold text-stone-800">
-              <input
-                type="checkbox"
-                checked={announcePinned}
-                onChange={(e) => setAnnouncePinned(e.target.checked)}
-                className="h-4 w-4 accent-rose-700"
-              />
-              Pin this announcement at the top of the feed
-            </label>
+            {isAnnouncementComposer && (
+              <label className="flex items-center gap-2 text-xs font-semibold text-stone-800">
+                <input
+                  type="checkbox"
+                  checked={announcePinned}
+                  onChange={(e) => setAnnouncePinned(e.target.checked)}
+                  className="h-4 w-4 accent-rose-700"
+                />
+                Pin this announcement at the top of the feed
+              </label>
+            )}
             <label className="flex items-start gap-2 text-xs font-semibold text-stone-800">
               <input
                 type="checkbox"
                 checked={notifyWhatsApp}
-                disabled={!broadcastReady}
                 onChange={(e) => setNotifyWhatsApp(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-emerald-700 disabled:opacity-40"
+                className="mt-0.5 h-4 w-4 accent-emerald-700"
               />
               <span>
-                Also notify invited guests on WhatsApp
+                Notify guests on WhatsApp
                 <span className="block font-normal text-stone-500">
-                  {broadcastReady
-                    ? `Sends to ${broadcast?.recipientCount ?? 0} invited guest(s) with a WhatsApp number on file.`
-                    : "WhatsApp update alerts aren't configured yet — the announcement will still appear in the feed."}
+                  {eligibleNotificationCount > 0
+                    ? `${eligibleNotificationCount} approved guest${eligibleNotificationCount === 1 ? "" : "s"} with RSVP Yes, a valid WhatsApp number and update opt-in. ${selectedDeliveryEnabled ? "Notifications are queued after publishing." : "Notifications are saved; WhatsApp delivery is waiting for setup."}`
+                    : "No guests currently meet the WhatsApp notification rules (RSVP Yes, approved Wedding Circle access, valid WhatsApp number and explicit update opt-in)."}
                 </span>
               </span>
             </label>
+            {notifyWhatsApp && <label className="flex items-start gap-2 text-xs font-semibold text-stone-800">
+              <input type="checkbox" checked={eventInformationUpdate}
+                onChange={event => setEventInformationUpdate(event.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-emerald-700" />
+              <span>This updates wedding information for confirmed guests
+                <span className="block font-normal text-stone-500">For example: dress code, ceremony instructions, timings, venue or travel arrangements. Leave unchecked for photos, memories and general social posts.</span>
+              </span>
+            </label>}
           </div>
         )}
 
@@ -830,11 +917,12 @@ export default function CelebrationSocialHub({
           {posts.map((post) => (
             <article
               key={post.id}
-              className={`rounded-3xl border bg-white p-4 sm:p-5 space-y-3 shadow-[0_2px_16px_rgba(28,25,23,0.05)] transition-shadow duration-200 hover:shadow-[0_8px_28px_rgba(28,25,23,0.09)] ${
+              id={`post-${post.id}`}
+              className={`scroll-mt-24 rounded-3xl border bg-white p-4 sm:p-5 space-y-3 shadow-[0_2px_16px_rgba(28,25,23,0.05)] transition-shadow duration-200 hover:shadow-[0_8px_28px_rgba(28,25,23,0.09)] ${
                 post.kind === "announcement"
                   ? "border-rose-200 border-l-4 border-l-rose-600 bg-gradient-to-b from-rose-50/50 to-white"
                   : "border-stone-200/80"
-              }`}
+              } ${focusPostId === post.id ? "ring-2 ring-emerald-500 ring-offset-2" : ""}`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5">

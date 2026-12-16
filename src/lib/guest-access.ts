@@ -9,6 +9,42 @@ export function accountGuest<T extends { id: string; linkedUserId: string | null
   return owned.find(guest => guest.id === linkedGuestId) || owned.sort((a, b) => (b.rsvpUpdatedAt ? new Date(b.rsvpUpdatedAt).getTime() : 0) - (a.rsvpUpdatedAt ? new Date(a.rsvpUpdatedAt).getTime() : 0))[0];
 }
 
+/**
+ * Server-enforced recipient rule for WhatsApp notifications. Phone numbers are
+ * never consent or proof of identity: the account must be linked and verified,
+ * attendance and Wedding Circle access must be approved, and the guest must
+ * have explicitly consented for the exact normalized recipient number.
+ */
+export interface WhatsAppNotificationEligibility {
+  belongsToEvent: boolean;
+  linkedAccountVerified: boolean;
+  canonicalGuest: boolean;
+  rsvpStatus?: string | null;
+  accessStatus?: string | null;
+  membershipStatus?: string | null;
+  recipient: string | null;
+  consentAt?: Date | string | null;
+  consentPhone: string | null;
+  optedOut?: boolean;
+}
+
+export function isEligibleWhatsAppNotificationRecipient(
+  input: WhatsAppNotificationEligibility
+): boolean {
+  return Boolean(
+    input.belongsToEvent &&
+      input.linkedAccountVerified &&
+      input.canonicalGuest &&
+      input.rsvpStatus === "yes" &&
+      input.accessStatus === "approved" &&
+      input.membershipStatus !== "revoked" &&
+      input.recipient &&
+      input.consentAt &&
+      input.consentPhone === input.recipient &&
+      !input.optedOut
+  );
+}
+
 export type GuestAccessStatus = "pending" | "approved" | "declined" | "revoked";
 export function guestAccessLabel(status?: string | null, rsvp?: string | null) {
   if (status === "revoked") return "Access removed";

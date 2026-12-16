@@ -20,7 +20,7 @@ WHATSAPP_PHONE_NUMBER_ID="your Meta Phone Number ID"
 WHATSAPP_ACCESS_TOKEN="your token"
 WHATSAPP_API_VERSION="v25.0"
 WHATSAPP_INVITATION_TEMPLATE="memorica_event_invitation"
-WHATSAPP_UPDATE_TEMPLATE="" # optional: enables host update broadcasts once approved (see below)
+WHATSAPP_UPDATE_TEMPLATE="memorica_wedding_host_update" # also requires notification activation/approval flags
 WHATSAPP_TEMPLATE_LANGUAGE="en_US"
 MEMORICA_PUBLIC_URL="https://your-memorica-hostname.example"
 ```
@@ -100,11 +100,15 @@ This is a notification about your confirmed RSVP.
 
 Use this only for genuine event-information changes (such as timing, venue or attendance instructions) for eligible opted-in attendees, after Meta approves the exact template/category. Do not configure it as a notification for every photo, social post or like/comment prompt. The existing explicit announcement toggle is not a content-classification gate; that scope must be enforced before any automatic posting integration is enabled. A call to action alone does not make a message Utility; see [Meta's category rules](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization).
 
-Hosts can optionally notify invited guests on WhatsApp when publishing an announcement from the celebration feed ("Also notify invited guests on WhatsApp", off by default). Broadcasts are explicit per announcement — publishing an update never sends messages unless the host confirms it, and only once an approved update template is configured via `WHATSAPP_UPDATE_TEMPLATE`. Until then, announcements still appear in the feed and the composer explains that no messages were sent.
+Hosts and co-admins can tick **Notify guests on WhatsApp** while composing either a direct celebration post or an announcement in the celebration feed (off by default). Publishing **never sends a WhatsApp message** in this release. When the box is checked and the post publishes, the server prepares one durable `WhatsAppUpdateNotification` row per eligible recipient with status `prepared`; the composer shows the eligible count and says records were prepared, not sent. Unchecked posts, guest posts, pending posts, moderation, likes/reactions, comments and edits never prepare records. Publishing still succeeds if preparation fails, returning `notification.status: "error"`.
 
-- Template contract: **four positional BODY parameters** — guest name, event title, short update text (whitespace-collapsed, truncated to 60 characters), and the celebration feed URL (`/events/<slug>/social`). No header or buttons. Suggested category: Utility.
-- Recipients are the event's guests with a reachable number (`Guest.phone` or the linked account's WhatsApp number collected at sign-in). Each send is reserved atomically in `WhatsAppUpdateNotification` (`@@unique([updateId, guestId])`), so retrying a publish never double-sends; the same signed webhook advances delivered/read/failed states.
-- Sends run in small concurrent batches capped per publish. Delivery language stays honest: "Accepted" is not delivery (see below).
+Recipient eligibility is server-enforced and shared with counts and approval preparation: the guest must belong to the event as the canonical guest record, be linked to a verified account, have RSVP Yes, have approved Wedding Circle access, not have a revoked membership, have a valid normalized WhatsApp number matching stored numbers, have explicit event-level WhatsApp-updates consent for that exact number, and not be opted out. Account-level consent, phone matching and organizer roles are not substitutes.
+
+- **Post intents:** `postId` is set and `targetPath` is the stable link `/events/<slug>/posts/<postId>`, which scrolls to and highlights the post and survives Google sign-in.
+- **Kinds and templates:** Organizer-declared factual wedding-information posts and announcements (and legacy `schedule`/`logistics` updates) use `kind: "host_update"` with intended template `memorica_wedding_host_update` (four positional BODY parameters — guest name, event title, short update text whitespace-collapsed and truncated to 60 characters, and post link; no header or buttons). Posts and announcements without that declaration use `kind: "general_post"` with `templateName: null`; they require a separate approved template before any future delivery. Never reuse the host-update template for photos or generic social activity.
+- **Idempotency:** Unique `(postId, guestId)` (plus existing `(updateId, guestId)`) prevents duplicate intents per post/guest; `skipDuplicates` makes repeated preparation safe. The private notification worker processes prepared rows only after production activation; see the delivery setup below.
+- **Existing transport only:** `src/lib/whatsapp.ts` and the signed delivery webhook are unchanged. Legacy `broadcastEventUpdate` remains for reference/tests, rejects non-`host_update` categories, and is not called by publishing routes.
+- **Honest states:** `prepared` is not Accepted, Sent, Delivered or Failed. Future integration and the remaining template/worker work are documented in [timeline-notifications.md](./timeline-notifications.md).
 
 ## Delivery and failure reports
 
@@ -130,3 +134,7 @@ The callback verifies `X-Hub-Signature-256` against the exact request body using
 Until these settings and subscriptions are active, accepted records stay delivery-unconfirmed. Enabling reports does not recover historical webhook notifications, so old invitations may remain unconfirmed. Do not resend accepted invitations merely to obtain a report.
 
 References: [Meta webhook verification and signatures](https://developers.facebook.com/docs/graph-api/webhooks/getting-started), [WhatsApp message status reports](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status), [Meta error codes](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes).
+
+## Approval and timeline notification delivery
+
+The private notification worker, approved template contracts, general-post template submission and production activation cutoff are documented in [whatsapp-notification-delivery.md](./whatsapp-notification-delivery.md). Keep flags disabled until configuration is complete. No new per-host credentials are needed.
