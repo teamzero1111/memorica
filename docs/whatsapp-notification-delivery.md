@@ -30,7 +30,7 @@ Set `WHATSAPP_POST_TEMPLATE_APPROVED=true` only after Meta shows that exact Engl
 
 ## Queue behavior
 
-Publishing only prepares one row per post/guest after the host selects Notify guests on WhatsApp. The new `whatsapp-notifications` private schedule runs on a per-minute schedule with the Hobby-required 15-minute jitter allowance (plus provider execution time), processing approval and timeline queues in bounded batches. Existing marketing invitation retries retain their independent 15-minute schedule. The handler has only `schedule/v1beta` access; the normal catch-all API cannot dispatch it.
+Publishing only prepares one row per post/guest after the host selects Notify guests on WhatsApp. The new `whatsapp-notifications` private schedule runs every 15 minutes with the Hobby-required 15-minute jitter allowance (plus provider execution time), processing approval and timeline queues in bounded batches. Existing marketing invitation retries retain their independent 15-minute schedule. The handler has only `schedule/v1beta` access; the normal catch-all API cannot dispatch it.
 
 The worker rechecks current event/account/guest, approval, Yes RSVP, current communication number, exact-number event consent and sender opt-outs. It checks the post is still approved, belongs to the same event, has an organizer author, and links to its canonical private post route. Changed consent, revoked access, mismatched event/post, removed content or disabled configuration cannot result in a send. Event-detail notifications expire after the event cutoff; newly published general posts may cover memories after the wedding. Timeline jobs expire after 24 hours; approval jobs expire after seven days and respect their existing event cutoff.
 

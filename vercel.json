@@ -11,7 +11,7 @@
   },
   "schedules": {
     "whatsapp-notifications": {
-      "schedule": "* * * * *",
+      "schedule": "*/15 * * * *",
       "jitter": 15,
       "function": "api/internal/whatsapp-notifications"
     },

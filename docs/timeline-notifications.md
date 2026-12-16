@@ -46,7 +46,7 @@ The account-level `User.whatsappConsentAt`, a phone match, or an organizer role 
 
 ## Delivery integration
 
-The delivery implementation is now complete and disabled by default. See [whatsapp-notification-delivery.md](./whatsapp-notification-delivery.md) for production flags, the activation cutoff, exact template contracts and the private per-minute schedule.
+The delivery implementation is now complete and disabled by default. See [whatsapp-notification-delivery.md](./whatsapp-notification-delivery.md) for production flags, the activation cutoff, exact template contracts and the private 15-minute schedule.
 
 - Approval delivery uses `memorica_guest_access_approved` after an eligible guest is approved. Preparation retry remains preparation-only.
 - `src/lib/whatsapp-timeline.ts` drains prepared timeline records with atomic claims, fresh attempt tokens, eligibility/consent rechecks, source-post validation and protected post links. A provider acceptance is never presented as delivery.
