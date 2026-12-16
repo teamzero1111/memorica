@@ -12,7 +12,7 @@
   "schedules": {
     "whatsapp-notifications": {
       "schedule": "* * * * *",
-      "jitter": 5,
+      "jitter": 15,
       "function": "api/internal/whatsapp-notifications"
     },
     "whatsapp-invitation-retries": {
