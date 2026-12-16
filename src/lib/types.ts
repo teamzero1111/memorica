@@ -216,6 +216,7 @@ export interface SocialCommentDTO {
 }
 
 export interface SocialPostDTO {
+  notificationDelivery?: import("./notification-status").PostDeliverySummary;
   id: string;
   weddingId: string;
   authorUserId: string;

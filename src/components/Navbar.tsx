@@ -127,6 +127,7 @@ export function Navbar() {
           >
             My Events & Invitations
           </Link>
+          {(pathname === "/" || pathname.startsWith("/host/weddings/")) && <button type="button" onClick={() => { setMobileMenuOpen(false); window.dispatchEvent(new Event("memorica:open-assistant")); }} className="block min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-emerald-800">Ask Assistant</button>}
           <div className="pt-2 border-t border-stone-100">
             <button
               type="button"

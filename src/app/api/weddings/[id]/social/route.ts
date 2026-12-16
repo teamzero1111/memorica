@@ -66,7 +66,7 @@ export async function GET(
       subEventId,
       ...(focusPostId ? { focusPostId } : {}),
     });
-    return NextResponse.json(data);
+    return NextResponse.json(data, { headers: { "Cache-Control": "private, no-store", "Vary": "Cookie" } });
   } catch (err) {
     return hubErrorResponse(err);
   }

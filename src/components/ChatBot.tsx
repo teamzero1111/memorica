@@ -83,6 +83,12 @@ export default function ChatBot({
   const [actionSheetData, setActionSheetData] = useState<Record<string, unknown>>({});
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
+  useEffect(() => {
+    const open = () => setIsConnected(true);
+    window.addEventListener("memorica:open-assistant", open);
+    return () => window.removeEventListener("memorica:open-assistant", open);
+  }, []);
+
   // Resolve weddingId from URL param if not provided
   useEffect(() => {
     if (!weddingId) {
@@ -523,7 +529,7 @@ export default function ChatBot({
       {(!launcherHidden || isConnected) && <button
         type="button"
         onClick={() => setIsConnected((prev) => !prev)}
-        className="fixed bottom-[calc(78px+env(safe-area-inset-bottom))] right-4 z-30 flex min-h-14 items-center gap-2.5 rounded-full border border-emerald-200 bg-emerald-950 px-4 py-3 text-white shadow-[0_12px_30px_rgba(6,78,59,0.28)] sm:bottom-5 sm:right-5"
+        className="fixed bottom-[calc(78px+env(safe-area-inset-bottom))] right-4 z-30 hidden sm:flex min-h-14 items-center gap-2.5 rounded-full border border-emerald-200 bg-emerald-950 px-4 py-3 text-white shadow-[0_12px_30px_rgba(6,78,59,0.28)] sm:bottom-5 sm:right-5"
         aria-label={isConnected ? "Close Memorica Assistant" : "Open Memorica Assistant"}
         aria-expanded={isConnected}
       >

@@ -9,6 +9,7 @@ import {
   House,
   MessagesSquare,
   Settings2,
+  Sparkles,
   Share2,
   ShieldCheck,
   Users,
@@ -122,6 +123,7 @@ export default function MobileEventNav({
           <ChartNoAxesCombined size={20} />
           Insights &amp; activity
         </button>
+        <button type="button" className="more-option" onClick={() => { menu.current?.close(); window.dispatchEvent(new Event("memorica:open-assistant")); }}><Sparkles size={20}/>Ask Assistant</button>
         <Link href="/" className="more-option">
           <House size={20} />
           All my celebrations

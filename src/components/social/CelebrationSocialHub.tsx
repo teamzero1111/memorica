@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import PostDeliveryStatus from "./PostDeliveryStatus";
 import {
   Calendar,
   Camera,
@@ -998,6 +999,8 @@ export default function CelebrationSocialHub({
                   className="max-h-96 w-full rounded-2xl object-contain bg-stone-50 border border-stone-100"
                 />
               )}
+
+              {canManage && (post.kind === "announcement" || post.notificationDelivery) && <PostDeliveryStatus eventId={wedding.id} postId={post.id} initial={post.notificationDelivery} />}
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 {SOCIAL_REACTIONS.map((r) => {

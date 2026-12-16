@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { postNotificationSummaries } from "./post-notification-status";
 import { backfillUserWhatsAppPhone, getWeddingAccess } from "./db";
 import { getEligibleUpdateRecipients } from "./whatsapp-updates";
 import { timelineNotificationConfig } from "./whatsapp-notification-config";
@@ -287,6 +288,8 @@ export async function getSocialHubData(
     hostUpdateDeliveryEnabled: boolean;
   } | null = null;
   if (access.canManage) {
+    const summaries = await postNotificationSummaries(weddingId, posts);
+    for (const post of posts) if (summaries[post.id]) post.notificationDelivery = summaries[post.id];
     const rows = await getEligibleUpdateRecipients(access.wedding);
     broadcast = {
       templateConfigured: timelineNotificationConfig("general_post").ready,

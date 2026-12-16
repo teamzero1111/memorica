@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, Copy, Share2 } from "lucide-react";
 import { WeddingDTO } from "@/lib/types";
 
-export default function ShareInvitationLink({ wedding }: { wedding: WeddingDTO }) {
+export default function ShareInvitationLink({ wedding, compact = false }: { wedding: WeddingDTO; compact?: boolean }) {
   const [url, setUrl] = useState("");
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState("");
@@ -36,10 +36,10 @@ export default function ShareInvitationLink({ wedding }: { wedding: WeddingDTO }
   return (
     <section
       aria-labelledby="share-invitation-heading"
-      className="rounded-2xl border border-emerald-200 bg-[#f2faf6] p-5 shadow-sm space-y-4"
+      className={`rounded-2xl border border-emerald-200 bg-[#f2faf6] shadow-sm ${compact ? "p-3 sm:p-4 space-y-2" : "p-5 space-y-4"}`}
     >
       <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
+        <div className={`${compact ? "hidden" : "flex"} h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white`}>
           <Share2 className="h-5 w-5" />
         </div>
         <div className="min-w-0">
@@ -47,18 +47,18 @@ export default function ShareInvitationLink({ wedding }: { wedding: WeddingDTO }
             Share your invitation
           </h2>
           <p className="mt-0.5 text-xs text-stone-600">
-            Copy the invitation link or send it on WhatsApp. Guests open the card and RSVP from their phone.
+            {compact ? "Share your event link with family and friends." : "Copy the invitation link or send it on WhatsApp. Guests open the card and RSVP from their phone."}
           </p>
         </div>
       </div>
 
-      {url && (
+      {url && !compact && (
         <a href={url} target="_blank" rel="noopener noreferrer" className="block truncate rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-600 underline" title={url}>
           {url}
         </a>
       )}
 
-      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className={`flex gap-2 ${compact ? "flex-row" : "flex-col sm:flex-row"}`}>
         <button
           type="button"
           disabled={!url}
@@ -81,7 +81,7 @@ export default function ShareInvitationLink({ wedding }: { wedding: WeddingDTO }
           className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white transition hover:bg-emerald-800"
         >
           <Share2 className="h-4 w-4" />
-          Share via WhatsApp
+          {compact ? "WhatsApp" : "Share via WhatsApp"}
         </a>
       </div>
 

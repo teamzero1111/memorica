@@ -23,7 +23,8 @@ interface RequestList {
 }
 type Decision = "approve" | "decline" | "revoke";
 
-export default function GuestJoiningRequests({ eventId, onChanged }: {
+export default function GuestJoiningRequests({ eventId, onChanged, onReview }: {
+  onReview?: () => void;
   eventId: string;
   onChanged: () => Promise<void>;
 }) {
@@ -125,8 +126,9 @@ export default function GuestJoiningRequests({ eventId, onChanged }: {
     }
   }
 
+  if (onReview && !data?.pendingCount && !error) return null;
   return <section className="overflow-hidden rounded-2xl border border-emerald-200 bg-white">
-    <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="flex min-h-16 w-full items-center justify-between gap-3 p-4 text-left">
+    <button type="button" aria-expanded={expanded} onClick={() => onReview ? onReview() : setExpanded(!expanded)} className="flex min-h-16 w-full items-center justify-between gap-3 p-4 text-left">
       <span className="flex items-center gap-3">
         <UserCheck className="text-emerald-700" size={22}/>
         <span>

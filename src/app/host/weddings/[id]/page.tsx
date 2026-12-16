@@ -3,6 +3,7 @@ import { isVisibleHostTab } from "@/lib/event-navigation";
 import { guestInvitationStage } from "@/lib/guest-invitation-stage";
 import MobileEventNav, { HostTab } from "@/components/MobileEventNav";
 import GuestJoiningRequests from "@/components/guests/GuestJoiningRequests";
+import GuestRoster from "@/components/guests/GuestRoster";
 import ChatBot from "@/components/ChatBot";
 import EventCreatedCelebration from "@/components/EventCreatedCelebration";
 import EventSetupForm from "@/components/EventSetupForm";
@@ -47,15 +48,17 @@ export default function HostWeddingWorkspacePage() {
   const { user, loading: authLoading, openAuthModal, refreshAuth } = useAuth();
 
   const [activeTab, setActiveTab] = useState<HostTab>("setup");
+  const [rosterFilter, setRosterFilter] = useState<"all" | "waiting">("all");
   const [pendingFeedCount, setPendingFeedCount] = useState(0);
   const initialTabDecidedRef = useRef(false);
   const tabContentRef = useRef<HTMLDivElement>(null);
   const handleMobileTabSelect = useCallback((tab: HostTab) => {
     if (!isVisibleHostTab(tab)) return;
+    if (tab === "guests") setRosterFilter("all");
     setActiveTab(tab);
     requestAnimationFrame(() => {
       tabContentRef.current?.scrollIntoView({
-        behavior: "smooth",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
         block: "start",
       });
     });
@@ -277,7 +280,7 @@ export default function HostWeddingWorkspacePage() {
     yes: scopedGuests.filter((g) => g.rsvpStatus === "yes").length,
     maybe: scopedGuests.filter((g) => g.rsvpStatus === "maybe").length,
     no: scopedGuests.filter((g) => g.rsvpStatus === "no").length,
-    pending: scopedGuests.filter((g) => guestInvitationStage(g) === "pending").length,
+    pending: scopedGuests.filter((g) => g.rsvpStatus === "pending").length,
     sharedOrMore: scopedGuests.filter((g) => g.invitationStatus !== "not_shared")
       .length,
     openedOrMore: scopedGuests.filter(
@@ -364,14 +367,15 @@ export default function HostWeddingWorkspacePage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-rose-100">
+        <div className="host-event-stats grid grid-cols-4 sm:grid-cols-5 gap-2 pt-3 border-t border-rose-100">
           {[
-            { label: "Remaining", count: remainingGuestsCount },
+            { label: "Guests", count: stats.total },
             { label: "RSVP pending", count: stats.pending },
-            { label: "Yes · Attending", count: stats.yes },
-            { label: "No · Declined", count: stats.no },
+            { label: "Yes", count: stats.yes },
+            { label: "Maybe", count: stats.maybe },
+            { label: "No", count: stats.no },
           ].map(item => <div key={item.label}
-            className="min-h-16 rounded-xl border border-emerald-200/70 bg-white/80 px-3.5 py-2.5">
+            className={`${item.label === "RSVP pending" ? "hidden sm:block" : ""} min-h-16 rounded-xl border border-emerald-200/70 bg-white/80 px-3.5 py-2.5`}>
             <span className="block text-xs text-stone-600">{item.label}</span>
             <span className="block text-lg font-bold text-emerald-900">{item.count}</span>
           </div>)}
@@ -441,7 +445,7 @@ export default function HostWeddingWorkspacePage() {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setActiveTab(t.id)}
+                onClick={() => { if (t.id === "guests") setRosterFilter("all"); setActiveTab(t.id); }}
                 className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
                   active
                     ? "bg-rose-700 text-white shadow-sm"
@@ -467,7 +471,7 @@ export default function HostWeddingWorkspacePage() {
         </div>
       </div>
 
-      {!missingEventDetails(wedding).length && <GuestJoiningRequests eventId={wedding.id} onChanged={async()=>{await loadWorkspace(true);await refreshAuth(true);}}/>}
+      {activeTab !== "guests" && !missingEventDetails(wedding).length && <GuestJoiningRequests onReview={() => { setRosterFilter("waiting"); setActiveTab("guests"); }} eventId={wedding.id} onChanged={async()=>{await loadWorkspace(true);await refreshAuth(true);}}/>}
       <div ref={tabContentRef} className="scroll-mt-20 space-y-5">
       {activeTab === "feed" && <CelebrationSocialHub slugOrId={wedding.id} embedded onPendingCountChange={setPendingFeedCount} />}
       {activeTab === "setup" && <EventSetupForm key={wedding.id} wedding={wedding} onNext={() => setActiveTab("share")} onInvite={() => setActiveTab("guests")} onSaved={syncUpdatedWedding} />}
@@ -475,7 +479,7 @@ export default function HostWeddingWorkspacePage() {
 
       {/* TAB 1: SHARE INVITATION LINK */}
       {activeTab === "guests" && !missingEventDetails(wedding).length && (
-        <ShareInvitationLink wedding={wedding} />
+        <div className="space-y-4"><ShareInvitationLink wedding={wedding} compact /><GuestRoster eventId={wedding.id} initialFilter={rosterFilter} onChanged={async()=>{await loadWorkspace(true);await refreshAuth(true);}} /></div>
       )}
 
       {activeTab === "share" && <EventSetupForm mode="invitations" wedding={wedding} onSaved={syncUpdatedWedding} onInvite={() => setActiveTab("guests")} />}

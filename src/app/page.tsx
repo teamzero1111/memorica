@@ -675,7 +675,7 @@ export default function HomePage() {
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-white bg-rose-100 font-serif text-xl text-rose-800 shadow-sm">{user.avatarUrl ? <img src={user.avatarUrl} alt="Your profile" className="h-full w-full rounded-full object-cover"/> : user.name.charAt(0).toUpperCase()}</div>
             <div className="min-w-0"><p className="text-xs text-rose-700">A little planning. A lot of memories.</p><h1 className="font-serif text-2xl sm:text-3xl truncate">Hello, {user.name.split(" ")[0]}</h1></div>
           </div>
-          <button type="button" onClick={()=>{setProfilePhoto(undefined);setProfileError(null);setProfileName(user.name);setProfilePhone(user.phone || "");setEditingProfile(true);}} className="mt-4 inline-flex min-h-11 items-center gap-2 text-xs font-semibold text-rose-800 underline underline-offset-4">Edit profile <CheckCircle2 size={14}/><span className="font-normal text-stone-500 no-underline">Verified account</span></button>
+          <button type="button" onClick={()=>{setProfilePhoto(undefined);setProfileError(null);setProfileName(user.name);setProfilePhone(user.phone || "");setEditingProfile(true);}} className="dashboard-edit-profile mt-4 inline-flex min-h-11 items-center gap-2 text-xs font-semibold text-rose-800 underline underline-offset-4">Edit profile <CheckCircle2 size={14}/><span className="font-normal text-stone-500 no-underline">Verified account</span></button>
         </div>
         <img
           src="/illustrations/invite-envelope.jpg"
