@@ -5,7 +5,6 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { X } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { validPhone } from "@/lib/contact-validation";
-import { invitationOptions } from "@/lib/event-setup";
 import { formatWeddingDateRange } from "@/lib/types";
 import { pendingRsvpEvents, rsvpPromptKey } from "@/lib/pending-rsvp";
 import GuestRsvp from "./GuestRsvp";
@@ -80,9 +79,8 @@ export default function PendingRsvpPrompt({ signInSession, suspended }: { signIn
   const confirmation = notice ? <div role="status" className="fixed bottom-5 left-1/2 z-[100] flex w-[calc(100%_-_2rem)] max-w-lg -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950 shadow-xl"><span>{notice}</span><button type="button" onClick={() => setNotice("")} aria-label="Dismiss RSVP confirmation" className="flex min-h-11 min-w-11 items-center justify-center rounded-full border border-emerald-200"><X size={18}/></button></div> : null;
   if (!open || !user || !pending.length) return user ? confirmation : null;
   const event = pending.find(item => item.id === activeId) || pending[0];
-  const choices = invitationOptions(event);
-  const targetKey = event.slug === requestedSlug ? requestedInvitation : event.myInvitationKey;
-  const invitationKey = choices.some(choice => choice.key === targetKey) ? targetKey! : "overall";
+  const targetKey = (event.slug === requestedSlug ? requestedInvitation : event.myInvitationKey) || "overall";
+  const invitationKey = /^[a-zA-Z0-9_-]{1,100}$/.test(targetKey) ? targetKey : "overall";
   const returningFromEvent = query.get("rsvp") === "confirm" && (event.slug === requestedSlug || pathname === `/invite/${event.slug}`);
   return <>{confirmation}<dialog ref={dialog} onCancel={() => setOpen(false)} aria-labelledby="pending-rsvp-title" className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-3xl border border-emerald-100 bg-white p-5 shadow-2xl backdrop:bg-stone-950/50 sm:p-6">
     <div className="flex items-start justify-between gap-3"><div><h2 id="pending-rsvp-title" className="font-serif text-2xl text-emerald-950">You’re invited</h2><p className="mt-1 text-sm text-stone-600">{confirmRequested && event.slug === requestedSlug ? "Review your response and confirm your RSVP." : `${pending.length} ${pending.length === 1 ? "event is" : "events are"} waiting for your RSVP.`}</p></div><button type="button" onClick={() => setOpen(false)} aria-label="Close RSVP invitations" className="flex min-h-11 min-w-11 items-center justify-center rounded-full border text-stone-500"><X size={18}/></button></div>

@@ -1,15 +1,14 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
-  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Calendar,
   Check,
-  CheckCircle2,
   ChevronDown,
+  Eye,
   FileText,
   Heart,
   Loader2,
@@ -17,21 +16,151 @@ import {
   Plus,
   Sparkles,
   Trash2,
-  Upload,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
-import { WeddingDTO, encodeUserHintHeader } from "@/lib/types";
-import { EventMedia, SubEvent, missingEventDetails, overallInvitationCard, usesOverallInvitation } from "@/lib/event-setup";
+import { InvitationLibraryItemDTO, WeddingDTO, encodeUserHintHeader } from "@/lib/types";
+import type { EventSetup, EventMedia, SubEvent } from "@/lib/event-setup";
+import { missingEventDetails, overallInvitationCard, usesOverallInvitation } from "@/lib/event-setup";
 import { prepareInvitationPhoto } from "@/lib/prepare-invitation-photo";
-import { INVITATION_FILE_ACCEPT, isInvitationVideoFile, MAX_INVITATION_VIDEO_BYTES } from "@/lib/invitation-video";
 import InvitationVideo from "@/components/invitations/InvitationVideo";
 import PhotoInvitationEditor from "@/components/invitations/PhotoInvitationEditor";
+import InvitationLibraryEditor from "@/components/invitations/InvitationLibraryEditor";
+import InvitationPreview from "@/components/invitations/InvitationPreview";
+import type { InvitationPreviewModel } from "@/lib/invitation-preview";
 import DateInput from "./DateInput";
 
 const InvitationPdf = dynamic(() => import("@/components/invitations/InvitationPdf"), {
   ssr: false,
   loading: () => <p role="status" className="rounded-xl bg-stone-50 p-6 text-center text-sm text-stone-600">Preparing your invitation…</p>,
 });
+
+function reconcileLibrary(
+  items: InvitationLibraryItemDTO[],
+  setup: EventSetup,
+  eventTitle: string
+): InvitationLibraryItemDTO[] {
+  let changed = false;
+  const subMap = new Map(setup.subEvents.map((sub) => [sub.id, sub]));
+  let out = items
+    .map((item) => {
+      if (item.target !== "overall" && !subMap.has(item.target)) {
+        changed = true;
+        return null;
+      }
+      const publicTitle =
+        item.target === "overall"
+          ? eventTitle
+          : subMap.get(item.target)?.name?.trim() || eventTitle;
+      if (item.publicTitle !== publicTitle) {
+        changed = true;
+        return { ...item, publicTitle };
+      }
+      return item;
+    })
+    .filter((item): item is InvitationLibraryItemDTO => Boolean(item));
+
+  if (setup.invitationDesign === "photo-envelope") {
+    const cover = setup.photos[0];
+    if (cover) {
+      const index = out.findIndex((item) => item.locked || item.linkKey === "overall" ||
+        (item.target === "overall" && item.isDefault));
+      if (index >= 0) {
+        const current = out[index];
+        const name = current.name?.trim() || "Overall envelope cover";
+        const needsCover =
+          current.locked !== true ||
+          current.target !== "overall" ||
+          current.isDefault !== true ||
+          current.asset.id !== cover.id ||
+          current.asset.name !== cover.name ||
+          current.asset.mime !== cover.mime ||
+          current.name !== name;
+        const hasDuplicateDefault = out.some(
+          (item) =>
+            item.target === "overall" &&
+            item.id !== current.id &&
+            item.isDefault
+        );
+        if (needsCover || hasDuplicateDefault) {
+          changed = true;
+          out = out.map((item, itemIndex) => {
+            if (itemIndex === index) {
+              return {
+                ...item,
+                name,
+                target: "overall",
+                isDefault: true,
+                locked: true,
+                asset: cover,
+              };
+            }
+            return item.target === "overall" && item.isDefault
+              ? { ...item, isDefault: false }
+              : item;
+          });
+        }
+      } else {
+        changed = true;
+        out = [
+          {
+            id: "overall",
+            linkKey: "overall",
+            name: "Overall envelope cover",
+            asset: cover,
+            target: "overall",
+            isDefault: true,
+            publicTitle: eventTitle,
+            locked: true,
+          },
+          ...out.map((item) =>
+            item.target === "overall" && item.isDefault
+              ? { ...item, isDefault: false }
+              : item
+          ),
+        ];
+      }
+    } else if (out.some((item) => item.locked)) {
+      changed = true;
+      out = out.filter((item) => !item.locked);
+    }
+  } else if (out.some((item) => item.locked)) {
+    changed = true;
+    out = out.map((item) => (item.locked ? { ...item, locked: false } : item));
+  }
+
+  return changed ? out : items;
+}
+
+function applyLibraryToSetup(
+  prev: EventSetup,
+  items: InvitationLibraryItemDTO[]
+): EventSetup {
+  const overallDefault = items.find(
+    (item) => item.target === "overall" && item.isDefault
+  );
+  const nextCard =
+    prev.invitationDesign === "photo-envelope"
+      ? prev.photos[0] || null
+      : overallDefault?.asset || null;
+  let changed = (prev.card?.id || null) !== (nextCard?.id || null);
+  const nextSubEvents = prev.subEvents.map((sub) => {
+    const def = items.find(
+      (item) => item.target === sub.id && item.isDefault
+    );
+    const subCard = def?.asset || null;
+    const useOverall = !def;
+    if (
+      (sub.card?.id || null) === (subCard?.id || null) &&
+      Boolean(sub.useOverallInvitation) === useOverall
+    ) {
+      return sub;
+    }
+    changed = true;
+    return { ...sub, card: subCard, useOverallInvitation: useOverall };
+  });
+  if (!changed) return prev;
+  return { ...prev, card: nextCard, subEvents: nextSubEvents };
+}
 
 export function MediaPreview({ asset, autoPlay = false }: { asset: EventMedia; autoPlay?: boolean }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -96,16 +225,21 @@ export default function EventSetupForm({
   mode?: "details" | "invitations";
 }) {
   const { user } = useAuth();
-  const [setup, setSetup] = useState(() => ({...wedding.setup, invitationDesign:wedding.setup.invitationDesign || (wedding.eventType === "Wedding" && !wedding.setup.card ? "photo-envelope" as const : "uploaded" as const)}));
+  const [setup, setSetup] = useState<EventSetup>(() => ({...wedding.setup, invitationDesign:wedding.setup.invitationDesign || (wedding.eventType === "Wedding" && !wedding.setup.card ? "photo-envelope" as const : "uploaded" as const)}));
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [uploadingTarget, setUploadingTarget] = useState<string | null>(null);
-  const [cardNotices, setCardNotices] = useState<
-    Record<string, { type: "success" | "error"; text: string }>
-  >({});
   const [notice, setNotice] = useState("");
   const [error, setError] = useState(false);
+  const [libraryItems, setLibraryItems] = useState<InvitationLibraryItemDTO[] | null>(null);
+  const [clearedTargets, setClearedTargets] = useState<string[]>([]);
+  const [libraryLoading, setLibraryLoading] = useState(true);
+  const [libraryError, setLibraryError] = useState("");
+  const [libraryDirty, setLibraryDirty] = useState(false);
+  const [previewKey, setPreviewKey] = useState("overall");
+  const [previewOpen, setPreviewOpen] = useState(false);
 
+  const hasUnsavedChanges = libraryDirty || JSON.stringify(setup) !== JSON.stringify({ ...wedding.setup,
+    invitationDesign: wedding.setup.invitationDesign || (wedding.eventType === "Wedding" && !wedding.setup.card ? "photo-envelope" : "uploaded") });
   const isWedding = wedding.eventType === "Wedding";
   const initialStep: SetupStepId =
     mode === "invitations"
@@ -127,7 +261,6 @@ export default function EventSetupForm({
       prevWeddingId.current = wedding.id;
       prevWeddingUpdatedAt.current = wedding.updatedAt;
       setSetup({...wedding.setup,invitationDesign:wedding.setup.invitationDesign || (wedding.eventType === "Wedding" && !wedding.setup.card ? "photo-envelope" : "uploaded")});
-      setCardNotices({});
       return;
     }
 
@@ -227,10 +360,75 @@ export default function EventSetupForm({
     setActiveStep(stepId);
     requestAnimationFrame(() => {
       stepRefs.current[stepId]?.scrollIntoView({
-        behavior: "smooth",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
         block: "nearest",
       });
     });
+  }
+
+  const loadLibrary = useCallback(async (showLoading = true) => {
+    if (showLoading) setLibraryLoading(true);
+    try {
+      const response = await fetch(`/api/weddings/${wedding.id}/invitations`, {
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: { ...encodeUserHintHeader(user) },
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        items?: InvitationLibraryItemDTO[];
+        error?: string;
+      };
+      if (!response.ok || !Array.isArray(data.items)) {
+        throw new Error(data.error || "Unable to load the invitation library.");
+      }
+      const items = data.items;
+      setLibraryItems(items);
+      setClearedTargets([]);
+      setLibraryDirty(false);
+      setLibraryError("");
+      setPreviewKey((prev) =>
+        items.some((item) => item.linkKey === prev)
+          ? prev
+          : items.find((item) => item.target === "overall" && item.isDefault)?.linkKey ||
+            items[0]?.linkKey ||
+            "overall"
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Unable to load the invitation library.";
+      setLibraryError(message);
+      if (showLoading) setLibraryItems(null);
+    } finally {
+      if (showLoading) setLibraryLoading(false);
+    }
+  }, [wedding.id]);
+
+  useEffect(() => {
+    void loadLibrary(true);
+  }, [loadLibrary]);
+
+  useEffect(() => {
+    if (!libraryItems) return;
+    const reconciled = reconcileLibrary(libraryItems, setup, wedding.eventTitle);
+    if (reconciled !== libraryItems) setLibraryItems(reconciled);
+    setSetup((prev) => applyLibraryToSetup(prev, reconciled));
+  }, [setup.invitationDesign, setup.photos, setup.subEvents, wedding.eventTitle, libraryItems]);
+
+  function handleLibraryChange(
+    nextItems: InvitationLibraryItemDTO[],
+    nextCleared: string[] = clearedTargets
+  ) {
+    setLibraryItems(nextItems);
+    setClearedTargets(nextCleared);
+    setLibraryDirty(true);
+    setPreviewKey((prev) =>
+      nextItems.some((item) => item.linkKey === prev)
+        ? prev
+        : nextItems.find((item) => item.target === "overall" && item.isDefault)?.linkKey ||
+          nextItems[0]?.linkKey ||
+          "overall"
+    );
+    setSetup((prev) => applyLibraryToSetup(prev, nextItems));
   }
 
   function changeSub(id: string, update: Partial<SubEvent>) {
@@ -242,43 +440,26 @@ export default function EventSetupForm({
     }));
   }
 
-  async function upload(
-    selectedFiles: File[],
-    target: "overall" | "photos" | string
-  ) {
+  async function uploadPhotos(selectedFiles: File[]) {
     if (!selectedFiles.length) return;
     setUploading(true);
-    setUploadingTarget(target);
     setNotice("");
     setError(false);
-    setCardNotices((prev) => {
-      const next = { ...prev };
-      delete next[target];
-      return next;
-    });
     try {
-      if (target === "photos" && setup.photos.length + selectedFiles.length > 8) {
+      if (setup.photos.length + selectedFiles.length > 8) {
         throw new Error("You can add up to 8 couple photos.");
       }
       const assets: EventMedia[] = [];
       for (const originalFile of selectedFiles) {
-        const preparePhoto = target === "photos" || (setup.invitationDesign === "photo-envelope" && ["image/jpeg", "image/png", "image/webp"].includes(originalFile.type));
-        const file = preparePhoto ? await prepareInvitationPhoto(originalFile) : originalFile;
-        if (isInvitationVideoFile(file)) {
-          if (!/\.(mp4|webm)$/i.test(file.name) && !["video/mp4", "video/webm"].includes(file.type)) {
-            throw new Error("Choose MP4 or WebM. Export MOV/iPhone videos as MP4 with H.264 video and AAC audio.");
-          }
-          if (file.size > MAX_INVITATION_VIDEO_BYTES) throw new Error("Invitation videos must be 4 MB or smaller. Export a smaller MP4 and try again.");
-        }
         if (
-          target === "photos" &&
-          file.type &&
+          originalFile.type &&
           !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(
-            file.type
+            originalFile.type
           )
         ) {
           throw new Error("Choose JPG, PNG, WebP or GIF couple photos.");
         }
+        const file = await prepareInvitationPhoto(originalFile);
         if (file.size === 0) {
           throw new Error("The selected file is empty. Please choose another file.");
         }
@@ -307,40 +488,25 @@ export default function EventSetupForm({
         }
         assets.push(data.asset);
       }
-      setSetup((prev) =>
-        target === "overall"
-          ? { ...prev, card: assets[0] }
-          : target === "photos"
-          ? { ...prev, photos: [...prev.photos, ...assets] }
-          : {
-              ...prev,
-              subEvents: prev.subEvents.map((sub) =>
-                sub.id === target ? { ...sub, card: assets[0], useOverallInvitation: false } : sub
-              ),
-            }
+      setSetup((prev) => ({ ...prev, photos: [...prev.photos, ...assets] }));
+      setNotice(
+        "Photos uploaded. Preview invitation and save changes to update your guest links."
       );
-      const okMsg = target === "photos" ? "Photos uploaded. Preview your invitation, then save to update your guest links." : assets[0]?.mime.startsWith("video/") ? "Video uploaded. Preview your invitation, then Save to make it available to guests." : "Invitation card uploaded! Click Save below to apply it to your invitation.";
-      setNotice(okMsg);
-      setCardNotices((prev) => ({
-        ...prev,
-        [target]: { type: "success", text: okMsg },
-      }));
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : "Upload failed.";
       setError(true);
       setNotice(errMsg);
-      setCardNotices((prev) => ({
-        ...prev,
-        [target]: { type: "error", text: errMsg },
-      }));
-    } finally {
       setUploading(false);
-      setUploadingTarget(null);
+      return;
     }
+    setUploading(false);
   }
 
   async function save(e: React.SyntheticEvent, advance = true) {
     e.preventDefault();
+    if (!libraryItems || libraryLoading) {
+      setError(true); setNotice("Load your invitation library before saving. Please try again."); return;
+    }
     if (advance && missing.length) return;
     setBusy(true);
     setNotice("");
@@ -354,6 +520,19 @@ export default function EventSetupForm({
               brideName: wedding.setup.brideName,
             }
           : setup;
+      const invitations = libraryItems
+        ? {
+            items: libraryItems.map((item) => ({
+              id: item.id,
+              linkKey: item.linkKey,
+              name: item.name,
+              target: item.target,
+              isDefault: item.isDefault,
+              assetId: item.asset.id,
+            })),
+            clearedTargets,
+          }
+        : undefined;
       const response = await fetch(`/api/weddings/${wedding.id}`, {
         method: "PATCH",
         credentials: "same-origin",
@@ -363,6 +542,7 @@ export default function EventSetupForm({
         },
         body: JSON.stringify({
           setup: payloadSetup,
+          ...(invitations ? { invitations } : {}),
         }),
       });
 
@@ -373,8 +553,19 @@ export default function EventSetupForm({
       if (!response.ok || !data.wedding) {
         throw new Error(data.error || "Could not save details.");
       }
-      setCardNotices({});
+      prevWeddingUpdatedAt.current = data.wedding.updatedAt;
+      setSetup({
+        ...data.wedding.setup,
+        invitationDesign:
+          data.wedding.setup.invitationDesign ||
+          (data.wedding.eventType === "Wedding" && !data.wedding.setup.card
+            ? "photo-envelope"
+            : "uploaded"),
+      });
+      setClearedTargets([]);
+      setLibraryDirty(false);
       onSaved(data.wedding);
+      if (libraryItems) await loadLibrary(false);
       if (advance && !missingEventDetails(data.wedding).length) {
         onInvite();
         return;
@@ -384,6 +575,8 @@ export default function EventSetupForm({
           ? `Draft saved. Still needed: ${missingEventDetails(data.wedding).join(
               "; "
             )}.`
+          : mode === "invitations"
+          ? "Invitation changes saved."
           : "Event details saved."
       );
     } catch (err) {
@@ -396,179 +589,259 @@ export default function EventSetupForm({
     }
   }
 
-  function cardUpload(
-    title: string,
-    target: string,
-    card: EventMedia | null,
-    required: boolean
-  ) {
-    const isThisUploading = uploading && uploadingTarget === target;
-    const slotNotice = cardNotices[target];
-
-    return (
-      <div
-        className="rounded-2xl border border-stone-200 bg-stone-50/50 p-4 sm:p-5 space-y-3"
-        key={target}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-semibold text-stone-800">
-            {title}
-            {required ? " *" : " (optional)"}
-          </span>
-          {card && !isThisUploading && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 max-w-full truncate">
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate max-w-[200px] sm:max-w-[280px]">
-                {card.name}
-              </span>
-            </span>
-          )}
-        </div>
-
-        <label
-          onDragOver={(e) => {
-            e.preventDefault();
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            if (uploading || busy) return;
-            const dropped = Array.from(e.dataTransfer.files || []).slice(0, 1);
-            if (dropped.length) {
-              void upload(dropped, target);
-            }
-          }}
-          className={`flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border-2 border-dashed px-4 py-4 transition cursor-pointer focus-within:ring-2 focus-within:ring-emerald-700 focus-within:ring-offset-2 ${
-            isThisUploading
-              ? "border-emerald-400 bg-emerald-50/70"
-              : card
-              ? "border-emerald-200 bg-white hover:border-emerald-400 hover:bg-emerald-50/30"
-              : "border-stone-300 bg-white hover:border-emerald-500 hover:bg-emerald-50/30"
-          } ${uploading || busy ? "opacity-60 pointer-events-none" : ""}`}
-        >
-          <input
-            type="file"
-            accept={INVITATION_FILE_ACCEPT}
-            aria-label={title}
-            disabled={uploading || busy}
-            onChange={(e) => {
-              const selected = Array.from(e.target.files || []);
-              e.target.value = "";
-              if (selected.length) {
-                void upload(selected, target);
-              }
-            }}
-            className="sr-only"
-          />
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-              {isThisUploading ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : (
-                <Upload className="h-5 w-5" />
-              )}
-            </span>
-            <div className="min-w-0 text-left">
-              <p className="text-sm font-semibold text-stone-900">
-                {isThisUploading
-                  ? "Uploading invitation…"
-                  : card
-                  ? "Replace invitation file"
-                  : "Choose invitation image, PDF or video"}
-              </p>
-              <p className="text-xs text-stone-500">
-                JPG, PNG, WebP, GIF or PDF · up to 20 MB. MP4 or WebM video · up to 4 MB.
-              </p>
-            </div>
-          </div>
-          <span className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-emerald-700 bg-emerald-700 px-4 py-2 text-xs font-semibold text-white shrink-0">
-            {isThisUploading
-              ? "Uploading…"
-              : card
-              ? "Choose new file"
-              : "Browse file"}
-          </span>
-        </label>
-
-        {slotNotice && (
-          <div
-            role={slotNotice.type === "error" ? "alert" : "status"}
-            className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
-              slotNotice.type === "error"
-                ? "border-red-200 bg-red-50 text-red-800"
-                : "border-emerald-200 bg-emerald-50 text-emerald-900"
-            }`}
-          >
-            {slotNotice.type === "error" ? (
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-700" />
-            ) : (
-              <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-700" />
-            )}
-            <span>{slotNotice.text}</span>
-          </div>
-        )}
-
-        {card && (
-          <div className="space-y-2.5 pt-1">
-            <MediaPreview asset={card} />
-            <button
-              type="button"
-              onClick={() => {
-                setCardNotices((prev) => {
-                  const next = { ...prev };
-                  delete next[target];
-                  return next;
-                });
-                if (target === "overall") {
-                  setSetup((prev) => ({ ...prev, card: null }));
-                } else {
-                  changeSub(target, { card: null });
-                }
-              }}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 hover:underline"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Remove card
-            </button>
-          </div>
-        )}
-      </div>
-    );
-  }
+  const overallLibraryDefault = libraryItems?.find(
+    (item) => item.target === "overall" && item.isDefault
+  );
 
   const invitationControls = (
-    <div className="space-y-4">
-      {isWedding && <fieldset disabled={busy || uploading} className="grid gap-3 sm:grid-cols-2"><legend className="mb-3 text-sm font-semibold">How would you like to create your invitation?</legend>
-        <label className={`flex cursor-pointer gap-3 rounded-2xl border p-4 ${setup.invitationDesign === "photo-envelope" ? "border-emerald-600 bg-emerald-50" : "border-stone-200"}`}><input type="radio" name={`invitation-design-${wedding.id}`} checked={setup.invitationDesign === "photo-envelope"} onChange={() => setSetup(prev => ({...prev,invitationDesign:"photo-envelope"}))}/><span><strong className="block text-sm">Create from photos</strong><small className="block pt-1 text-stone-500">Royal envelope · event details filled in for you</small></span></label>
-        <label className={`flex cursor-pointer gap-3 rounded-2xl border p-4 ${setup.invitationDesign !== "photo-envelope" ? "border-emerald-600 bg-emerald-50" : "border-stone-200"}`}><input type="radio" name={`invitation-design-${wedding.id}`} checked={setup.invitationDesign !== "photo-envelope"} onChange={() => setSetup(prev => ({...prev,invitationDesign:"uploaded"}))}/><span><strong className="block text-sm">Upload image, PDF or video</strong><small className="block pt-1 text-stone-500">Use an invitation you already have</small></span></label>
-      </fieldset>}
-      {setup.invitationDesign === "photo-envelope" ? <PhotoInvitationEditor wedding={wedding} setup={setup} onChange={next => setSetup({...next,invitationDesign:next.invitationDesign || "photo-envelope"})} onFiles={files => { void upload(files,"photos"); }} busy={busy || uploading}/> : <>
-      <p className="text-sm text-stone-600">
-        Upload the overall event invitation first. Each ceremony can use this card or its own invitation.
-        WhatsApp uses your approved wedding message with the selected invitation link.
-      </p>
-      <p className="text-xs text-stone-500">
-        Photos, animated GIFs and PDFs: up to 20 MB. Videos: MP4 or WebM, up to 4 MB.
-        MP4 with H.264 video and AAC audio works best across phones. Guests can play the video after opening the seal, without signing in.
-        Replacing a card updates its saved invitation link.
-      </p>
-      {cardUpload(`${wedding.eventTitle} — Overall event invitation`, "overall", setup.card, true)}
-      {isWedding && <PhotoInvitationEditor wedding={wedding} setup={setup} onChange={next => setSetup({...next,invitationDesign:next.invitationDesign || "uploaded"})} onFiles={files => { void upload(files,"photos"); }} busy={busy || uploading}/>}
-      </>}
-      {setup.subEvents.map((sub, index) => {
-        const useOverall = usesOverallInvitation(setup, sub);
-        return <section key={sub.id} className="rounded-2xl border border-stone-200 p-4 space-y-3">
-          <h3 className="font-semibold text-stone-900">{sub.name || `Ceremony ${index + 1}`}</h3>
-          <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
-            <input type="checkbox" checked={useOverall} className="h-5 w-5 accent-emerald-700"
-              onChange={e => changeSub(sub.id, { useOverallInvitation: e.target.checked })} />
-            Use Overall Event Invitation
+    <div className="space-y-5">
+      {isWedding && (
+        <fieldset disabled={busy || uploading || libraryLoading || !libraryItems} className="grid gap-3 sm:grid-cols-2">
+          <legend className="mb-3 text-sm font-semibold">
+            How would you like to create your invitation?
+          </legend>
+          <label className={`flex cursor-pointer gap-3 rounded-2xl border p-4 ${setup.invitationDesign === "photo-envelope" ? "border-emerald-600 bg-emerald-50" : "border-stone-200"}`}>
+            <input
+              type="radio"
+              name={`invitation-design-${wedding.id}`}
+              checked={setup.invitationDesign === "photo-envelope"}
+              onChange={() => setSetup((prev) => ({ ...prev, invitationDesign: "photo-envelope" }))}
+            />
+            <span>
+              <strong className="block text-sm">Create from photos</strong>
+              <small className="block pt-1 text-stone-500">Royal envelope · event details filled in for you</small>
+            </span>
           </label>
-          {useOverall
-            ? <p className="text-xs text-stone-500">{overallInvitationCard(setup) ? `Uses ${overallInvitationCard(setup)?.name}.` : "Add the overall invitation above to use it here."}</p>
-            : cardUpload(`${sub.name || `Ceremony ${index + 1}`} invitation`, sub.id, sub.card, true)}
-        </section>;
+          <label className={`flex cursor-pointer gap-3 rounded-2xl border p-4 ${setup.invitationDesign !== "photo-envelope" ? "border-emerald-600 bg-emerald-50" : "border-stone-200"}`}>
+            <input
+              type="radio"
+              name={`invitation-design-${wedding.id}`}
+              checked={setup.invitationDesign !== "photo-envelope"}
+              onChange={() => setSetup((prev) => ({ ...prev, invitationDesign: "uploaded" }))}
+            />
+            <span>
+              <strong className="block text-sm">Upload image, PDF or video</strong>
+              <small className="block pt-1 text-stone-500">Use an invitation you already have</small>
+            </span>
+          </label>
+        </fieldset>
+      )}
+
+      {libraryError && !libraryItems ? (
+        <div role="alert" className="space-y-2 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <p>{libraryError}</p>
+          <button
+            type="button"
+            onClick={() => void loadLibrary(true)}
+            className="min-h-11 rounded-xl border border-red-300 bg-white px-4 py-2 text-xs font-semibold text-red-800"
+          >
+            Try again
+          </button>
+        </div>
+      ) : libraryLoading && !libraryItems ? (
+        <p role="status" className="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4 text-sm text-emerald-900">
+          Loading invitations…
+        </p>
+      ) : libraryItems ? (
+        <>
+          <InvitationLibraryEditor
+            wedding={wedding}
+            setup={setup}
+            items={libraryItems}
+            clearedTargets={clearedTargets}
+            onChange={handleLibraryChange}
+            busy={busy || uploading}
+            onUploadingChange={setUploading}
+            draftDirty={hasUnsavedChanges}
+            onNotice={(text, isError) => {
+              setNotice(text);
+              setError(Boolean(isError));
+            }}
+            onPreview={(key) => {
+              setPreviewKey(key);
+              setPreviewOpen(true);
+            }}
+          />
+          {libraryError && (
+            <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              {libraryError}{" "}
+              <button type="button" onClick={() => void loadLibrary(false)} className="min-h-9 font-semibold underline">
+                Refresh library
+              </button>
+            </p>
+          )}
+        </>
+      ) : null}
+
+      {(isWedding || setup.invitationDesign === "photo-envelope") && (
+        <PhotoInvitationEditor
+          wedding={wedding}
+          setup={setup}
+          onChange={(next) =>
+            setSetup({
+              ...next,
+              invitationDesign:
+                next.invitationDesign || setup.invitationDesign || "uploaded",
+            })
+          }
+          onFiles={(files) => {
+            void uploadPhotos(files);
+          }}
+          busy={busy || uploading}
+        />
+      )}
+
+      {setup.subEvents.map((sub, index) => {
+        const ceremonyDefault = libraryItems?.find(
+          (item) => item.target === sub.id && item.isDefault
+        );
+        const useOverall = libraryItems
+          ? !ceremonyDefault
+          : usesOverallInvitation(setup, sub);
+        return (
+          <section key={sub.id} className="space-y-2 rounded-2xl border border-stone-200 p-4">
+            <h3 className="font-semibold text-stone-900">
+              {sub.name || `Ceremony ${index + 1}`}
+            </h3>
+            <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={useOverall}
+                disabled={busy || uploading || !libraryItems}
+                className="h-5 w-5 accent-emerald-700"
+                onChange={(event) => {
+                  if (!libraryItems) return;
+                  if (event.target.checked) {
+                    const nextItems = libraryItems.map((item) =>
+                      item.target === sub.id && item.isDefault
+                        ? { ...item, isDefault: false }
+                        : item
+                    );
+                    const nextCleared = Array.from(new Set([...clearedTargets, sub.id]));
+                    handleLibraryChange(nextItems, nextCleared);
+                    setNotice(
+                      `${sub.name || "This ceremony"} will use the overall invitation. Save changes to apply it.`
+                    );
+                    setError(false);
+                    return;
+                  }
+                  const candidate = libraryItems.find(
+                    (item) => item.target === sub.id && !item.locked
+                  );
+                  if (!candidate) {
+                    setError(true);
+                    setNotice(
+                      `Add an invitation for ${sub.name || "this ceremony"} in Invitations above, then choose it as the ceremony default.`
+                    );
+                    return;
+                  }
+                  const nextItems = libraryItems.map((item) =>
+                    item.target === sub.id
+                      ? { ...item, isDefault: item.id === candidate.id }
+                      : item
+                  );
+                  handleLibraryChange(
+                    nextItems,
+                    clearedTargets.filter((target) => target !== sub.id)
+                  );
+                  setNotice(
+                    `Uses “${candidate.name}” for ${sub.name || "this ceremony"}. Save changes to apply it.`
+                  );
+                  setError(false);
+                }}
+              />
+              Use Overall Event Invitation
+            </label>
+            {useOverall ? (
+              <p className="text-xs text-stone-500">
+                {overallLibraryDefault || overallInvitationCard(setup)
+                  ? `Uses “${overallLibraryDefault?.name || "the overall invitation"}” for this event.`
+                  : "Add an overall invitation above to use it here."}
+              </p>
+            ) : (
+              <p className="text-xs text-stone-500">
+                Uses “{ceremonyDefault?.name}” for this ceremony.
+              </p>
+            )}
+          </section>
+        );
       })}
     </div>
+  );
+
+  const previewChoices = libraryItems || [];
+  const selectedPreviewItem =
+    previewChoices.find((item) => item.linkKey === previewKey) ||
+    previewChoices.find((item) => item.target === "overall" && item.isDefault) ||
+    previewChoices[0];
+  const previewCeremony =
+    selectedPreviewItem && selectedPreviewItem.target !== "overall"
+      ? setup.subEvents.find((sub) => sub.id === selectedPreviewItem.target)
+      : null;
+  const previewModel: InvitationPreviewModel = {
+    eventTitle: wedding.eventTitle,
+    eventType: wedding.eventType,
+    date: wedding.date,
+    endDate: wedding.endDate,
+    venue: wedding.venue,
+    description: wedding.description,
+    setup,
+    selectedInvitationKey: selectedPreviewItem?.linkKey || "overall",
+    selectedInvitationTarget: selectedPreviewItem?.target || "overall",
+    previewCard:
+      selectedPreviewItem?.asset ||
+      (selectedPreviewItem ? null : overallInvitationCard(setup)),
+    previewTitle: selectedPreviewItem
+      ? selectedPreviewItem.target === "overall"
+        ? wedding.eventTitle
+        : previewCeremony?.name?.trim() || wedding.eventTitle
+      : overallInvitationCard(setup)
+      ? wedding.eventTitle
+      : null,
+  };
+  const previewControls = (
+    <div className="flex flex-wrap items-center gap-2">
+      {previewChoices.length > 1 && (
+        <label className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-stone-600">
+          <span className="shrink-0">Preview</span>
+          <select
+            value={selectedPreviewItem?.linkKey || previewKey}
+            onChange={(event) => setPreviewKey(event.target.value)}
+            aria-label="Choose invitation to preview"
+            className="min-h-11 max-w-[170px] rounded-xl border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-800"
+          >
+            {previewChoices.map((item) => (
+              <option key={item.id} value={item.linkKey}>
+                {item.name} ·{" "}
+                {item.target === "overall"
+                  ? "Overall"
+                  : setup.subEvents.find((sub) => sub.id === item.target)?.name || "Ceremony"}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <button
+        type="button"
+        disabled={busy || uploading || libraryLoading || !libraryItems}
+        onClick={() => setPreviewOpen(true)}
+        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-700 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
+      >
+        <Eye className="h-4 w-4" />
+        Preview invitation
+      </button>
+    </div>
+  );
+  const previewModal = (
+    <InvitationPreview
+      event={previewModel}
+      draft={hasUnsavedChanges}
+      open={previewOpen}
+      onOpenChange={setPreviewOpen}
+      hideTrigger
+      disabled={busy || uploading || libraryLoading || !libraryItems}
+      label="Preview invitation"
+    />
   );
 
   // Compact mode for the "Share & WhatsApp" tab
@@ -584,27 +857,29 @@ export default function EventSetupForm({
           <span className="text-[11px] font-bold uppercase tracking-widest text-rose-700">
             Invitation Cards
           </span>
-          <h2 className="font-serif text-xl sm:text-2xl font-bold text-stone-900">
-            Manage your invitation cards
-          </h2>
-          <p className="text-xs sm:text-sm text-stone-600">
-            Update your overall invitation or individual ceremony cards anytime —
-            shared links refresh automatically.
-          </p>
+          <h2 className="font-serif text-xl sm:text-2xl font-bold text-stone-900">Your invitations</h2>
         </div>
         <div className="p-5 sm:p-6 space-y-5">
           {invitationControls}
-          <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-stone-100">
-            <button
-              type="button"
-              disabled={busy || uploading}
-              onClick={(e) => {
-                void save(e, false);
-              }}
-              className="rounded-xl bg-rose-700 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-rose-800 disabled:opacity-50"
-            >
-              {uploading ? "Uploading…" : busy ? "Saving…" : "Save invitation changes"}
-            </button>
+          <div className="space-y-3 border-t border-stone-100 pt-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={busy || uploading || libraryLoading || !libraryItems}
+                onClick={(e) => {
+                  void save(e, false);
+                }}
+                className="rounded-xl bg-rose-700 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-rose-800 disabled:opacity-50"
+              >
+                {uploading ? "Uploading…" : busy ? "Saving…" : "Save invitation changes"}
+              </button>
+              {previewControls}
+            </div>
+            {hasUnsavedChanges && (
+              <p role="status" className="text-xs font-medium text-amber-800">
+                Unsaved invitation changes — preview is up to date, save to apply them.
+              </p>
+            )}
             {notice && (
               <p
                 role={error ? "alert" : "status"}
@@ -613,6 +888,7 @@ export default function EventSetupForm({
                 {notice}
               </p>
             )}
+            {previewModal}
           </div>
         </div>
       </form>
@@ -1144,7 +1420,7 @@ export default function EventSetupForm({
               <div className="setup-save-bar flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="button"
-                  disabled={busy || uploading}
+                  disabled={busy || uploading || libraryLoading || !libraryItems}
                   onClick={(e) => {
                     void save(e, false);
                   }}
@@ -1154,7 +1430,7 @@ export default function EventSetupForm({
                 </button>
                 <button
                   type="submit"
-                  disabled={busy || uploading || missing.length > 0}
+                  disabled={busy || uploading || libraryLoading || !libraryItems || missing.length > 0}
                   className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-rose-800 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {uploading
@@ -1164,6 +1440,7 @@ export default function EventSetupForm({
                     : "Save details & invite contacts"}
                   {!busy && !uploading && <ArrowRight className="h-4 w-4" />}
                 </button>
+                {previewControls}
                 {notice && (
                   <p
                     role={error ? "alert" : "status"}
@@ -1175,6 +1452,12 @@ export default function EventSetupForm({
                   </p>
                 )}
               </div>
+              {hasUnsavedChanges && (
+                <p role="status" className="text-xs font-medium text-amber-800">
+                  Unsaved invitation changes — preview is up to date, save to apply them.
+                </p>
+              )}
+              {previewModal}
             </div>
           </div>
         </div>

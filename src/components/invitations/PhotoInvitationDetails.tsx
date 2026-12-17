@@ -9,7 +9,14 @@ import type { InvitationPreviewModel } from "@/lib/invitation-preview";
 
 export type PhotoInvitationModel = InvitationPreviewModel;
 export function PhotoInvitationDetails({ event }: { event: PhotoInvitationModel }) {
-  const ceremonies = event.setup.subEvents.filter(sub => !event.selectedInvitationKey || event.selectedInvitationKey === "overall" || event.selectedInvitationKey === sub.id);
+  const selectedTarget =
+    event.selectedInvitationTarget ||
+    (!event.selectedInvitationKey || event.selectedInvitationKey === "overall"
+      ? "overall"
+      : event.setup.subEvents.some(sub => sub.id === event.selectedInvitationKey)
+      ? event.selectedInvitationKey
+      : "overall");
+  const ceremonies = event.setup.subEvents.filter(sub => selectedTarget === "overall" || selectedTarget === sub.id);
   const families = [[event.setup.partnerOneMother,event.setup.partnerOneFather],[event.setup.partnerTwoMother,event.setup.partnerTwoFather]].map(names => names.filter(Boolean).join(" & ")).filter(Boolean);
   return <>
     <div className={styles.detailGrid}>

@@ -164,7 +164,13 @@ export async function read(id: string, req?: NextRequest, headOnly = false) {
     const attached =
       wedding.setup.card?.id === id ||
       wedding.setup.photos.some((p) => p.id === id) ||
-      wedding.setup.subEvents.some((sub) => sub.card?.id === id);
+      wedding.setup.subEvents.some((sub) => sub.card?.id === id) ||
+      Boolean(
+        await prisma.invitationCard.findFirst({
+          where: { weddingId: asset.weddingId, assetId: id },
+          select: { id: true },
+        })
+      );
     if (!access.canManage && (!attached || missingEventDetails(wedding).length)) {
       return new NextResponse("Not found", { status: 404 });
     }

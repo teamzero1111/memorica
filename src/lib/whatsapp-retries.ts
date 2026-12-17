@@ -3,7 +3,8 @@ import { randomBytes } from "node:crypto";
 import { Prisma, WhatsAppInvitation } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getWeddingAccess } from "@/lib/db";
-import { invitationOptions, missingEventDetails } from "@/lib/event-setup";
+import { missingEventDetails } from "@/lib/event-setup";
+import { resolveInvitationChoiceForEvent } from "@/lib/invitations";
 import { validateIdentifier } from "@/lib/contact-validation";
 import { sendWhatsAppInvitation, whatsappConfig, whatsappHostAuthorized, WhatsAppSendError } from "@/lib/whatsapp";
 
@@ -165,7 +166,7 @@ async function retryContext(delivery: WhatsAppInvitation) {
   const config = whatsappConfig();
   if (config.weddingTemplate && wedding.eventType !== "Wedding") return null;
   if (phone !== delivery.recipient || config.missing.length || delivery.senderPhoneNumberId !== config.phoneNumberId || delivery.templateName !== config.template || delivery.templateLanguage !== config.language) return null;
-  const choice = invitationOptions(wedding).find(option => option.key === delivery.invitationKey);
+  const choice = await resolveInvitationChoiceForEvent(wedding, delivery.invitationKey);
   if (!choice) return null;
   const url = new URL(`/invite/${wedding.slug}`, config.origin);
   url.searchParams.set("guest", guest.inviteToken); url.searchParams.set("invitation", choice.key);

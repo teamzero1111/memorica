@@ -48,6 +48,8 @@ export default function HostWeddingWorkspacePage() {
   const { user, loading: authLoading, openAuthModal, refreshAuth } = useAuth();
 
   const [activeTab, setActiveTab] = useState<HostTab>("setup");
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const assistantScrollRef = useRef(0);
   const [rosterFilter, setRosterFilter] = useState<"all" | "waiting">("all");
   const [pendingFeedCount, setPendingFeedCount] = useState(0);
   const initialTabDecidedRef = useRef(false);
@@ -55,12 +57,29 @@ export default function HostWeddingWorkspacePage() {
   const handleMobileTabSelect = useCallback((tab: HostTab) => {
     if (!isVisibleHostTab(tab)) return;
     if (tab === "guests") setRosterFilter("all");
+    setAssistantOpen(false);
     setActiveTab(tab);
     requestAnimationFrame(() => {
       tabContentRef.current?.scrollIntoView({
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
         block: "start",
       });
+    });
+  }, []);
+  const openAssistant = useCallback(() => {
+    assistantScrollRef.current = window.scrollY;
+    setAssistantOpen(true);
+  }, []);
+  const handleAssistantOpenChange = useCallback((open: boolean) => {
+    if (open) {
+      if (!assistantScrollRef.current) assistantScrollRef.current = window.scrollY;
+      setAssistantOpen(true);
+      return;
+    }
+    setAssistantOpen(false);
+    const scrollTop = assistantScrollRef.current;
+    requestAnimationFrame(() => {
+      window.scrollTo(0, scrollTop);
     });
   }, []);
   const [wedding, setWedding] = useState<WeddingDTO | null>(null);
@@ -316,12 +335,24 @@ export default function HostWeddingWorkspacePage() {
       )}
 
       <EventCreatedCelebration eventId={wedding.id} />
-      <MobileEventNav active={activeTab} ready={!missingEventDetails(wedding).length} onSelect={handleMobileTabSelect} />
-      <ChatBot weddingId={wedding.id} onNavigateTab={(tab) => {
-                  if (isVisibleHostTab(tab)) {
-                    setActiveTab(tab as HostTab);
-                  }
-                }} />
+      <MobileEventNav
+        active={activeTab}
+        ready={!missingEventDetails(wedding).length}
+        onSelect={handleMobileTabSelect}
+        assistantOpen={assistantOpen}
+        onAssistantOpen={openAssistant}
+        assistantAvailable={Boolean(user && wedding)}
+      />
+      <ChatBot
+        weddingId={wedding.id}
+        mobileOpen={assistantOpen}
+        onMobileOpenChange={handleAssistantOpenChange}
+        onNavigateTab={(tab) => {
+          if (isVisibleHostTab(tab)) {
+            handleMobileTabSelect(tab as HostTab);
+          }
+        }}
+      />
       {/* Header Banner */}
       <div className="event-hero rounded-3xl border border-rose-200 p-4 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

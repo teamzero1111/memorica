@@ -2,7 +2,6 @@
 import { ArrowLeft, ArrowRight, ImagePlus, Trash2 } from "lucide-react";
 import type { EventSetup } from "@/lib/event-setup";
 import type { WeddingDTO } from "@/lib/types";
-import InvitationPreview from "./InvitationPreview";
 
 export default function PhotoInvitationEditor({ wedding, setup, onChange, onFiles, busy }: {
   wedding: WeddingDTO; setup: EventSetup; onChange: (setup: EventSetup) => void; onFiles: (files: File[]) => void; busy: boolean;
@@ -29,7 +28,5 @@ export default function PhotoInvitationEditor({ wedding, setup, onChange, onFile
       </div>)}</div>
       <label className="block text-sm font-medium">Photo framing<select value={setup.photoFit || "contain"} disabled={busy} onChange={event => onChange({...setup,photoFit:event.target.value as "contain"|"cover"})} className="mt-2 w-full rounded-xl border bg-white p-3"><option value="contain">Show the full photo</option><option value="cover">Fill the frame (edges may be cropped)</option></select></label>
     </>}
-    <InvitationPreview draft label="Preview guest invitation" disabled={busy} event={{eventTitle:wedding.eventTitle,eventType:wedding.eventType,date:wedding.date,endDate:wedding.endDate,venue:wedding.venue,description:wedding.description,setup,selectedInvitationKey:"overall"}}/>
-    <p className="text-xs leading-relaxed text-stone-500">Preview uses the current form details. Save your invitation changes to update the links guests receive. Previewing does not send messages or record guest opens.</p>
   </section>;
 }

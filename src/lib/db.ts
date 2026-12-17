@@ -1,7 +1,8 @@
 import { contactValues } from "./contact-import";
 import { validPhone } from "./contact-validation";
 import { accountGuest, canViewCelebration } from "./guest-access";
-import { parseEventSetup, normalizeEventSetup, EVENT_TYPES, missingEventDetails, validateSubEventDates, invitationOptions } from "./event-setup";
+import { parseEventSetup, normalizeEventSetup, EVENT_TYPES, missingEventDetails, validateSubEventDates, type EventSetup } from "./event-setup";
+import { planInvitationLibrary, resolveInvitationChoiceForEvent } from "./invitations";
 import { normalizeEventMood, normalizeGuestGroup } from "./format";
 import crypto from "crypto";
 import { Guest, Wedding, User, EventUpdate, AnalyticsEvent, Prisma } from "@prisma/client";
@@ -878,6 +879,7 @@ export async function updateWedding(
     endDate?: string;
     venue?: string;
     description?: string;
+    invitations?: unknown;
   }
 ): Promise<WeddingDTO> {
   const wedding = await assertCanManageWedding(
@@ -958,6 +960,7 @@ export async function updateWedding(
     dataToUpdate.description = updates.description.trim() || null;
   }
 
+  let workingSetup: EventSetup | null = null;
   if (updates.setup !== undefined) {
     const setup = normalizeEventSetup(updates.setup);
     applyCoupleNameUpdates(setup, updates);
@@ -968,6 +971,7 @@ export async function updateWedding(
     }
     if (setup.photos.some(photo => !photo.mime.startsWith("image/"))) throw new Error("Couple photos must be images.");
     validateSubEventDates(setup, finalStartDate, finalEndDate);
+    workingSetup = setup;
     dataToUpdate.setupDetails = JSON.stringify(setup);
     if (finalEventType === "Wedding") dataToUpdate.coupleNames = [setup.groomName, setup.brideName].filter(Boolean).join(" & ");
   }
@@ -979,11 +983,84 @@ export async function updateWedding(
       dataToUpdate.setupDetails = JSON.stringify(setup);
     }
     validateSubEventDates(setup, finalStartDate, finalEndDate);
+    workingSetup = setup;
   }
-  const updated = await prisma.wedding.update({
-    where: { id: weddingId },
-    data: dataToUpdate,
-  });
+
+  const updated = updates.invitations !== undefined
+    ? await prisma.$transaction(async (tx) => {
+        // Read and validate the library after taking the lock, not against a
+        // stale pre-transaction snapshot from a concurrent organizer save.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${weddingId}:invitation-library`}, 0))::text`;
+        const current = await tx.wedding.findUniqueOrThrow({ where: { id: weddingId }, select: { setupDetails: true } });
+        const baseSetup = workingSetup || parseEventSetup(wedding.setupDetails);
+        const existing = await tx.invitationCard.findMany({
+          where: { weddingId },
+          select: { id: true, linkKey: true, name: true, assetId: true, target: true, isDefault: true },
+        });
+        const payload = updates.invitations as Record<string, unknown> | null;
+        const rawItems = payload && typeof payload === "object" && !Array.isArray(payload) && Array.isArray(payload.items) ? payload.items : [];
+        const assetIds = new Set<string>();
+        for (const raw of rawItems) {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+          const value = raw as Record<string, unknown>;
+          if (typeof value.assetId === "string") assetIds.add(value.assetId);
+          else if (value.asset && typeof value.asset === "object" && typeof (value.asset as Record<string, unknown>).id === "string") {
+            assetIds.add(String((value.asset as Record<string, unknown>).id));
+          }
+        }
+        for (const asset of baseSetup.photos) assetIds.add(asset.id);
+        if (baseSetup.card) assetIds.add(baseSetup.card.id);
+        for (const sub of baseSetup.subEvents) if (sub.card) assetIds.add(sub.card.id);
+        const assets = assetIds.size
+          ? await tx.eventAsset.findMany({ where: { weddingId, id: { in: Array.from(assetIds) } }, select: { id: true, name: true, mime: true } })
+          : [];
+        const assetMap = new Map(assets.map((asset) => [asset.id, asset]));
+        const plan = planInvitationLibrary({
+          setup: baseSetup,
+          previousSetup: parseEventSetup(current.setupDetails),
+          existing,
+          assetMap,
+          input: updates.invitations,
+        });
+        workingSetup = plan.setup;
+        dataToUpdate.setupDetails = JSON.stringify(plan.setup);
+        if (finalEventType === "Wedding") {
+          dataToUpdate.coupleNames = [plan.setup.groomName, plan.setup.brideName].filter(Boolean).join(" & ");
+        }
+        if (plan.deleteIds.length) {
+          await tx.invitationCard.deleteMany({ where: { weddingId, id: { in: plan.deleteIds } } });
+        }
+        for (const item of plan.upserts) {
+          if (item.create) {
+            await tx.invitationCard.create({
+              data: {
+                id: item.id,
+                weddingId,
+                linkKey: item.linkKey,
+                name: item.name,
+                assetId: item.assetId,
+                target: item.target,
+                isDefault: item.isDefault,
+              },
+            });
+          } else {
+            await tx.invitationCard.update({
+              where: { id: item.id },
+              data: {
+                name: item.name,
+                assetId: item.assetId,
+                target: item.target,
+                isDefault: item.isDefault,
+              },
+            });
+          }
+        }
+        return tx.wedding.update({ where: { id: weddingId }, data: dataToUpdate });
+      }, { timeout: 15000 })
+    : await prisma.wedding.update({
+        where: { id: weddingId },
+        data: dataToUpdate,
+      });
 
   return mapWeddingToDTO(updated);
 }
@@ -1027,8 +1104,15 @@ export async function addGuestsToWedding(params: {
     return {...raw,name:value.name,phone:value.phone,email:value.email || null};
   });
 
-  const choices = invitationOptions(mapWeddingToDTO(wedding));
-  if (params.invitationKey && !choices.some(option => option.key === params.invitationKey)) throw new Error("Select an available invitation card for these guests.");
+  if (
+    params.invitationKey &&
+    !(await resolveInvitationChoiceForEvent(
+      { id: wedding.id, eventTitle: wedding.eventTitle, setup: parseEventSetup(wedding.setupDetails) },
+      params.invitationKey
+    ))
+  ) {
+    throw new Error("Select an available invitation card for these guests.");
+  }
   const existingGuests = await prisma.guest.findMany({
     where: { weddingId: wedding.id },
     include: { addedBy: { select: { name: true } } },
@@ -1244,8 +1328,18 @@ export async function submitGuestRsvp(params: {
   if (missingEventDetails(mapWeddingToDTO(wedding)).length) throw new Error("The host is still completing this event invitation.");
 
 
-  const choices = invitationOptions(mapWeddingToDTO(wedding));
-  if (params.invitationKey && !choices.some(o => o.key === params.invitationKey)) throw new Error("Choose an available invitation.");
+  const resolvedInvitation = params.invitationKey
+    ? await resolveInvitationChoiceForEvent(
+        { id: wedding.id, eventTitle: wedding.eventTitle, setup: mapWeddingToDTO(wedding).setup },
+        params.invitationKey
+      )
+    : await resolveInvitationChoiceForEvent(
+        { id: wedding.id, eventTitle: wedding.eventTitle, setup: mapWeddingToDTO(wedding).setup },
+        "overall"
+      );
+  if (params.invitationKey && !resolvedInvitation) {
+    throw new Error("Choose an available invitation.");
+  }
 
   const weddingGuests = await client.guest.findMany({
     where: { weddingId: wedding.id },
@@ -1418,7 +1512,7 @@ export async function submitGuestRsvp(params: {
         rsvpUpdatedAt: now,
         linkedUserId: params.authenticatedUserId || null,
         source: "self_rsvp",
-        invitationKey: params.invitationKey || choices[0]?.key || "overall",
+        invitationKey: resolvedInvitation?.key || params.invitationKey || "overall",
       },
     });
   }
@@ -1692,6 +1786,11 @@ export async function createEventUpdate(params: {
 
   const subEventId = resolveSubEventId(wedding, params.subEventId);
   const created = await prisma.$transaction(async (tx) => {
+    if (params.isPinned) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${wedding.id}:pin`}, 0))::text`;
+      await tx.socialPost.updateMany({ where: { weddingId: wedding.id, space: "social", isPinned: true }, data: { isPinned: false } });
+      await tx.eventUpdate.updateMany({ where: { weddingId: wedding.id, isPinned: true }, data: { isPinned: false } });
+    }
     const update = await tx.eventUpdate.create({
       data: {
         weddingId: wedding.id,
@@ -1763,34 +1862,49 @@ export async function editEventUpdate(params: {
       ? resolveSubEventId(wedding, params.subEventId)
       : undefined;
 
-  const updated = await prisma.eventUpdate.update({
-    where: { id: existing.id },
-    data: {
-      ...(params.textContent !== undefined
-        ? { textContent: params.textContent.trim() }
-        : {}),
-      ...(params.category !== undefined ? { category: params.category } : {}),
-      ...(params.isPinned !== undefined
-        ? { isPinned: Boolean(params.isPinned) }
-        : {}),
-      ...(subEventId !== undefined ? { subEventId } : {}),
-    },
-    include: {
-      author: { select: { name: true } },
-    },
-  });
-
-  await prisma.socialPost.updateMany({
-    where: { sourceUpdateId: existing.id },
-    data: {
-      ...(params.textContent !== undefined
-        ? { content: params.textContent.trim() }
-        : {}),
-      ...(params.isPinned !== undefined
-        ? { isPinned: Boolean(params.isPinned) }
-        : {}),
-      ...(subEventId !== undefined ? { subEventId } : {}),
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    if (params.isPinned) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${wedding.id}:pin`}, 0))::text`;
+      await tx.socialPost.updateMany({
+        where: {
+          weddingId: wedding.id,
+          space: "social",
+          isPinned: true,
+          OR: [{ sourceUpdateId: null }, { sourceUpdateId: { not: existing.id } }],
+        },
+        data: { isPinned: false },
+      });
+      await tx.eventUpdate.updateMany({ where: { weddingId: wedding.id, isPinned: true, id: { not: existing.id } }, data: { isPinned: false } });
+    }
+    const row = await tx.eventUpdate.update({
+      where: { id: existing.id },
+      data: {
+        ...(params.textContent !== undefined
+          ? { textContent: params.textContent.trim() }
+          : {}),
+        ...(params.category !== undefined ? { category: params.category } : {}),
+        ...(params.isPinned !== undefined
+          ? { isPinned: Boolean(params.isPinned) }
+          : {}),
+        ...(subEventId !== undefined ? { subEventId } : {}),
+      },
+      include: {
+        author: { select: { name: true } },
+      },
+    });
+    await tx.socialPost.updateMany({
+      where: { sourceUpdateId: existing.id },
+      data: {
+        ...(params.textContent !== undefined
+          ? { content: params.textContent.trim() }
+          : {}),
+        ...(params.isPinned !== undefined
+          ? { isPinned: Boolean(params.isPinned) }
+          : {}),
+        ...(subEventId !== undefined ? { subEventId } : {}),
+      },
+    });
+    return row;
   });
 
   return mapUpdateToDTO(updated);

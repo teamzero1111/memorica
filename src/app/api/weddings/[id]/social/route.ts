@@ -8,6 +8,7 @@ import {
   deleteSocialPost,
   getSocialHubData,
   moderateSocialPost,
+  setSocialPostPinned,
   toggleSocialReaction,
   WhatsAppNumberRequiredError,
 } from "@/lib/social";
@@ -103,6 +104,13 @@ export async function POST(
         actorUserId: user.id,
         decision: body.decision === "reject" ? "reject" : "approve",
       });
+    } else if (body.action === "pin" || body.action === "unpin") {
+      await setSocialPostPinned({
+        weddingIdOrSlug: params.id,
+        postId: String(body.postId || ""),
+        actorUserId: user.id,
+        pinned: body.action === "pin",
+      });
     } else {
       const created = await createSocialPost({
         weddingIdOrSlug: params.id,
@@ -133,7 +141,7 @@ export async function POST(
     const data = await getSocialHubData(params.id, user.id);
     return NextResponse.json(
       { ...data, pendingSubmission, ...(notification ? { notification } : {}) },
-      { status: 201 }
+      { status: body.action === "pin" || body.action === "unpin" ? 200 : 201 }
     );
   } catch (err) {
     if (err instanceof WhatsAppNumberRequiredError) {

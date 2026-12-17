@@ -537,6 +537,56 @@ export async function toggleSocialReaction(params: {
   }
 }
 
+export async function setSocialPostPinned(params: {
+  weddingIdOrSlug: string;
+  postId: string;
+  actorUserId: string;
+  pinned: boolean;
+}): Promise<void> {
+  const access = await getWeddingAccess(params.weddingIdOrSlug, params.actorUserId);
+  if (!access.wedding) throw new Error("Celebration not found.");
+  if (!access.canManage) {
+    throw new Error("Forbidden: Only event organizers can pin feed items.");
+  }
+
+  const post = await prisma.socialPost.findFirst({
+    where: {
+      id: params.postId,
+      weddingId: access.wedding.id,
+      space: "social",
+      status: "approved",
+    },
+    select: { id: true, sourceUpdateId: true },
+  });
+  if (!post) throw new Error("Post not found.");
+
+  await prisma.$transaction(async (tx) => {
+    // Serialize pin changes per event so concurrent requests cannot leave two
+    // items pinned. Pinning only changes feed placement, never notifications.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${access.wedding!.id}:pin`}, 0))::text`;
+    if (params.pinned) {
+      await tx.socialPost.updateMany({
+        where: { weddingId: access.wedding!.id, space: "social", isPinned: true, id: { not: post.id } },
+        data: { isPinned: false },
+      });
+      await tx.eventUpdate.updateMany({
+        where: { weddingId: access.wedding!.id, isPinned: true },
+        data: { isPinned: false },
+      });
+    }
+    await tx.socialPost.update({
+      where: { id: post.id },
+      data: { isPinned: params.pinned },
+    });
+    if (post.sourceUpdateId) {
+      await tx.eventUpdate.update({
+        where: { id: post.sourceUpdateId },
+        data: { isPinned: params.pinned },
+      });
+    }
+  }, { timeout: 15000 });
+}
+
 export async function deleteSocialPost(params: {
   weddingIdOrSlug: string;
   postId: string;

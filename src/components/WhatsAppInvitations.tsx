@@ -1,29 +1,55 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
-import { GuestDTO, WeddingDTO, encodeUserHintHeader } from "@/lib/types";
+import { GuestDTO, InvitationLibraryItemDTO, WeddingDTO, encodeUserHintHeader } from "@/lib/types";
 import { invitationOptions } from "@/lib/event-setup";
 import InvitationSendPreview from "./invitations/InvitationSendPreview";
 type Delivery = {guestId:string;invitationKey:string;status:string;error:string|null};
 type Connection = {weddingTemplate?:boolean;testRecipients?:string[];ready:boolean;connectionReady?:boolean;connectionMissing?:string[];weddingMissing?:string[];missing:string[];deliveries:Delivery[]};
-export default function WhatsAppInvitations({wedding,guests,onSent,onWeddingUpdated,onOpenSetup,initialGuestId=""}:{wedding:WeddingDTO;guests:GuestDTO[];onSent:()=>Promise<void>;onWeddingUpdated?:(wedding:WeddingDTO)=>void;onOpenSetup?:()=>void;initialGuestId?:string}) {
+export default function WhatsAppInvitations({wedding,guests,onSent,onWeddingUpdated,onOpenSetup,initialGuestId="",initialLibraryItems}:{wedding:WeddingDTO;guests:GuestDTO[];onSent:()=>Promise<void>;onWeddingUpdated?:(wedding:WeddingDTO)=>void;onOpenSetup?:()=>void;initialGuestId?:string;initialLibraryItems?:InvitationLibraryItemDTO[]|null}) {
   const { user } = useAuth();
+  const [libraryItems,setLibraryItems] = useState<InvitationLibraryItemDTO[]|null>(initialLibraryItems ?? null);
   const [connection,setConnection] = useState<Connection|null>(null);
   const [testPhone,setTestPhone] = useState("");
   const [groomName,setGroomName] = useState(wedding.setup.groomName);
   const [brideName,setBrideName] = useState(wedding.setup.brideName);
   const [savingNames,setSavingNames] = useState(false);
   const [guestId,setGuestId] = useState(initialGuestId);
+  const initialChoices = initialLibraryItems
+    ? initialLibraryItems.map(item=>item.linkKey)
+    : invitationOptions(wedding).map(item=>item.key);
   const [invitationKey,setInvitationKey] = useState(()=>{
     const assigned = guests.find(g=>g.id===initialGuestId)?.invitationKey;
-    return invitationOptions(wedding).some(o=>o.key===assigned) ? assigned! : "";
+    return assigned && initialChoices.includes(assigned) ? assigned : "";
   });
   const [consent,setConsent] = useState(false);
   const [busy,setBusy] = useState(false);
   const [review,setReview] = useState(false);
   const [notice,setNotice] = useState("");
   const [error,setError] = useState(false);
-  const choices = invitationOptions(wedding);
+  useEffect(()=>{
+    if(initialLibraryItems!==undefined) return;
+    let cancelled=false;
+    void (async()=>{
+      try {
+        const response=await fetch(`/api/weddings/${wedding.id}/invitations`,{cache:"no-store",credentials:"same-origin",headers:{...encodeUserHintHeader(user)}});
+        const data=await response.json().catch(()=>({})) as {items?:InvitationLibraryItemDTO[]};
+        if(!cancelled && response.ok && Array.isArray(data.items)) setLibraryItems(data.items);
+      } catch { /* Legacy invitation options remain available. */ }
+    })();
+    return ()=>{cancelled=true;};
+  },[wedding.id,user,initialLibraryItems]);
+  const choices = libraryItems
+    ? libraryItems.map(item=>({key:item.linkKey,title:item.publicTitle||wedding.eventTitle,name:item.name,card:item.asset,target:item.target}))
+    : invitationOptions(wedding).map(item=>({...item,name:item.title,target:item.key==="overall"?"overall":item.key}));
+  useEffect(()=>{
+    if(!libraryItems) return;
+    setInvitationKey(prev=>{
+      if(prev && libraryItems.some(item=>item.linkKey===prev||item.id===prev)) return prev;
+      const assigned=guests.find(g=>g.id===guestId)?.invitationKey;
+      return assigned && libraryItems.some(item=>item.linkKey===assigned) ? assigned : "";
+    });
+  },[libraryItems,guests,guestId]);
   const guest = guests.find(g=>g.id===guestId);
   const choice = choices.find(o=>o.key===invitationKey);
   const prior = connection?.deliveries.find(d=>d.guestId===guestId&&d.invitationKey===invitationKey);
@@ -133,7 +159,7 @@ export default function WhatsAppInvitations({wedding,guests,onSent,onWeddingUpda
     </div>}
     <button type="button" disabled={busy} className="text-sm underline text-emerald-800" onClick={()=>refresh().catch(e=>{setNotice(e.message);setError(true);})}>Refresh connection and send status</button>
     <div className="grid sm:grid-cols-2 gap-4"><label className="text-sm font-medium">Guest<select className={field} disabled={busy} value={guestId} onChange={e=>{setGuestId(e.target.value);setConsent(false);setReview(false);const assigned=guests.find(g=>g.id===e.target.value)?.invitationKey;setInvitationKey(choices.some(o=>o.key===assigned)?assigned!:"");}}><option value="">Choose a guest</option>{guests.map(g=><option key={g.id} value={g.id} disabled={!g.phone}>{g.name}{g.phone?` · ${g.phone}`:" · phone number needed"}</option>)}</select></label>
-    <label className="text-sm font-medium">Invitation card<select className={field} disabled={busy} value={invitationKey} onChange={e=>{setInvitationKey(e.target.value);setReview(false);}}><option value="">Choose an event</option>{choices.map(o=><option key={o.key} value={o.key}>{o.title}</option>)}</select></label></div>
+    <label className="text-sm font-medium">Invitation card<select className={field} disabled={busy} value={invitationKey} onChange={e=>{setInvitationKey(e.target.value);setReview(false);}}><option value="">Choose an event</option>{choices.map(o=><option key={o.key} value={o.key}>{o.name}</option>)}</select></label></div>
     {guest && !guest.phone && <p role="alert" className="text-sm text-amber-800">Add a phone number with its country code for this guest before sending a WhatsApp invitation.</p>}
     {!guests.length && <p className="text-sm text-stone-600">Add guests with phone numbers in Invite Contacts first.</p>}
     {prior && <p className="rounded-xl bg-stone-50 p-3 text-sm">Previous send: <strong>{prior.status==="accepted"?"Accepted by WhatsApp; delivery not confirmed":prior.status}</strong>{prior.error&&` — ${prior.error}`}</p>}
@@ -153,7 +179,7 @@ Your presence, love and blessings would mean so much to us as we begin this new 
 [personal invitation link]
 
 ✨ Come make memories with us!`}</div> : <div className="rounded-xl bg-emerald-50 p-4 text-sm">Hi {guest.name}, you’re invited to {choice.title}. View your invitation and RSVP: <span className="underline">[personal invitation link]</span></div>}
-      <InvitationSendPreview wedding={wedding} invitationKey={choice.key} disabled={busy}/><p className="text-xs text-stone-500">Meta’s approved template controls the final message wording.</p>
+      <InvitationSendPreview wedding={wedding} invitationKey={choice.key} libraryItems={libraryItems} disabled={busy}/><p className="text-xs text-stone-500">Meta’s approved template controls the final message wording.</p>
       <div className="flex gap-3"><button type="button" disabled={busy} onClick={()=>setReview(false)} className="border rounded-xl px-4 py-2">Cancel</button><button type="button" disabled={busy||blocked||!consent||!connection?.ready||!guest.phone} onClick={send} className="rounded-xl px-4 py-2 bg-emerald-700 text-white disabled:opacity-40">{busy?"Sending…":"Send WhatsApp invitation"}</button></div>
       {notice&&<p role={error?"alert":"status"} className="text-sm">{notice}</p>}
     </div></div>}

@@ -9,9 +9,9 @@ import {
   House,
   MessagesSquare,
   Settings2,
-  Sparkles,
   Share2,
   ShieldCheck,
+  Sparkles,
   Users,
   X,
 } from "lucide-react";
@@ -41,10 +41,16 @@ export default function MobileEventNav({
   active,
   ready,
   onSelect,
+  assistantOpen = false,
+  onAssistantOpen,
+  assistantAvailable = true,
 }: {
   active: HostTab;
   ready: boolean;
   onSelect: (tab: HostTab) => void;
+  assistantOpen?: boolean;
+  onAssistantOpen?: () => void;
+  assistantAvailable?: boolean;
 }) {
   const menu = useRef<HTMLDialogElement>(null);
   function select(tab: HostTab) {
@@ -58,19 +64,18 @@ export default function MobileEventNav({
         {(
           [
             { id: "feed", label: "Feed", icon: MessagesSquare, needsReady: false },
-            { id: "guests", label: "Guests & Invitations", icon: Users, needsReady: true },
+            { id: "guests", label: "Guests", icon: Users, needsReady: true },
             { id: "share", label: "Cards", icon: Share2, needsReady: false },
-
           ] as const
         ).map(({ id, label, icon: Icon, needsReady }) => (
           <button
             key={id}
             type="button"
-            aria-current={active === id ? "page" : undefined}
+            aria-current={!assistantOpen && active === id ? "page" : undefined}
             disabled={needsReady && !ready}
             title={needsReady && !ready ? "Complete event details first" : label}
             onClick={() => select(id)}
-            className={active === id ? "is-active" : ""}
+            className={!assistantOpen && active === id ? "is-active" : ""}
           >
             <Icon size={20} />
             <span>{label}</span>
@@ -78,9 +83,24 @@ export default function MobileEventNav({
         ))}
         <button
           type="button"
+          aria-current={assistantOpen ? "page" : undefined}
+          disabled={!assistantAvailable}
+          title={!assistantAvailable ? "Assistant unavailable" : "Assistant"}
+          onClick={() => {
+            if (!assistantAvailable) return;
+            if (onAssistantOpen) onAssistantOpen();
+            else window.dispatchEvent(new Event("memorica:open-assistant"));
+          }}
+          className={assistantOpen ? "is-active" : ""}
+        >
+          <Sparkles size={20} />
+          <span>Assistant</span>
+        </button>
+        <button
+          type="button"
           aria-haspopup="dialog"
           onClick={() => menu.current?.showModal()}
-          className={MORE_TABS.includes(active) ? "is-active" : ""}
+          className={!assistantOpen && MORE_TABS.includes(active) ? "is-active" : ""}
         >
           <Ellipsis size={20} />
           <span>More</span>
@@ -123,7 +143,6 @@ export default function MobileEventNav({
           <ChartNoAxesCombined size={20} />
           Insights &amp; activity
         </button>
-        <button type="button" className="more-option" onClick={() => { menu.current?.close(); window.dispatchEvent(new Event("memorica:open-assistant")); }}><Sparkles size={20}/>Ask Assistant</button>
         <Link href="/" className="more-option">
           <House size={20} />
           All my celebrations

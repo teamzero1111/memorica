@@ -8,11 +8,14 @@ import {
   Camera,
   Check,
   Clock3,
+  Ellipsis,
   ImagePlus,
   Lock,
   MapPin,
   Megaphone,
   MessageCircle,
+  Pin,
+  PinOff,
   Send,
   Sparkles,
   Trash2,
@@ -112,12 +115,12 @@ export default function CelebrationSocialHub({
   const [postContent, setPostContent] = useState("");
   const [postMediaId, setPostMediaId] = useState<string | null>(null);
   const [postSubEventId, setPostSubEventId] = useState("");
-  const [announcePinned, setAnnouncePinned] = useState(false);
   const [eventInformationUpdate, setEventInformationUpdate] = useState(false);
   const [notifyWhatsApp, setNotifyWhatsApp] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [moderatingId, setModeratingId] = useState<string | null>(null);
+  const [pinningId, setPinningId] = useState<string | null>(null);
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
@@ -262,7 +265,6 @@ export default function CelebrationSocialHub({
           body: JSON.stringify({
             textContent: postContent,
             subEventId: postSubEventId || null,
-            isPinned: announcePinned,
             category: "announcement",
             eventInformationUpdate,
             notifyWhatsApp,
@@ -275,7 +277,6 @@ export default function CelebrationSocialHub({
         };
         if (!res.ok) throw new Error(data.error || "Could not publish announcement.");
         setPostContent("");
-        setAnnouncePinned(false);
         setEventInformationUpdate(false);
         setNotifyWhatsApp(false);
         setNotice(
@@ -379,6 +380,35 @@ export default function CelebrationSocialHub({
     if (res.ok) {
       const data = await res.json();
       applyHubData(data);
+    }
+  }
+
+  async function handlePinPost(postId: string, pinned: boolean) {
+    if (!wedding || pinningId) return;
+    setPinningId(postId);
+    setNotice("");
+    try {
+      const res = await fetch(`/api/weddings/${wedding.id}/social`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...encodeUserHintHeader(user),
+        },
+        body: JSON.stringify({ action: pinned ? "pin" : "unpin", postId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not update pin.");
+      applyHubData(data);
+      setNotice(
+        pinned
+          ? "Pinned to the top of the feed. Only one item stays pinned."
+          : "Post unpinned."
+      );
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not update pin.");
+    } finally {
+      setPinningId(null);
     }
   }
 
@@ -779,17 +809,6 @@ export default function CelebrationSocialHub({
 
         {canManage && (
           <div className="space-y-2 rounded-xl bg-stone-50 border border-stone-200 p-3">
-            {isAnnouncementComposer && (
-              <label className="flex items-center gap-2 text-xs font-semibold text-stone-800">
-                <input
-                  type="checkbox"
-                  checked={announcePinned}
-                  onChange={(e) => setAnnouncePinned(e.target.checked)}
-                  className="h-4 w-4 accent-rose-700"
-                />
-                Pin this announcement at the top of the feed
-              </label>
-            )}
             <label className="flex items-start gap-2 text-xs font-semibold text-stone-800">
               <input
                 type="checkbox"
@@ -976,15 +995,44 @@ export default function CelebrationSocialHub({
                   </div>
                 </div>
 
-                {(post.authorUserId === user?.id || canManage) && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeletePost(post.id)}
-                    className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600"
-                    title="Delete post"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                {(canManage || post.authorUserId === user?.id) && (
+                  <details className="post-menu relative shrink-0">
+                    <summary
+                      aria-label={`More actions for ${post.authorName}'s post`}
+                      className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-xl text-stone-500 transition hover:bg-stone-100 hover:text-stone-800 [&::-webkit-details-marker]:hidden"
+                    >
+                      <Ellipsis className="h-5 w-5" />
+                    </summary>
+                    <div className="absolute right-0 z-20 mt-1 w-48 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-xl">
+                      {canManage && post.status === "approved" && (
+                        <button
+                          type="button"
+                          disabled={pinningId === post.id}
+                          onClick={(e) => {
+                            e.currentTarget.closest("details")?.removeAttribute("open");
+                            void handlePinPost(post.id, !post.isPinned);
+                          }}
+                          className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-xs font-semibold text-stone-800 hover:bg-emerald-50 hover:text-emerald-900 disabled:opacity-50"
+                        >
+                          {post.isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+                          {post.isPinned ? "Unpin" : "Pin to top"}
+                        </button>
+                      )}
+                      {(post.authorUserId === user?.id || canManage) && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.currentTarget.closest("details")?.removeAttribute("open");
+                            void handleDeletePost(post.id);
+                          }}
+                          className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-xs font-semibold text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                          Delete post
+                        </button>
+                      )}
+                    </div>
+                  </details>
                 )}
               </div>
 

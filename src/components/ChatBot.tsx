@@ -64,6 +64,8 @@ export default function ChatBot({
   onOpenEvent,
   onNavigateTab,
   launcherHidden = false,
+  mobileOpen,
+  onMobileOpenChange,
 }: {
   weddingId?: string;
   launcherHidden?: boolean;
@@ -71,6 +73,8 @@ export default function ChatBot({
   hostedEvents?: ChatEvent[];
   onOpenEvent?: (eventId: string) => void;
   onNavigateTab?: (tab: ChatbotStep) => void;
+  mobileOpen?: boolean;
+  onMobileOpenChange?: (open: boolean) => void;
 }) {
   const [weddingId, setWeddingId] = useState(weddingIdProp || "");
   const [hostedEvents, setHostedEvents] = useState<ChatEvent[]>(hostedEventsProp);
@@ -82,12 +86,37 @@ export default function ChatBot({
   const [showActionSheet, setShowActionSheet] = useState<McpAction | null>(null);
   const [actionSheetData, setActionSheetData] = useState<Record<string, unknown>>({});
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const assistantDialog = useRef<HTMLDialogElement>(null);
 
+  const isOpen = isConnected || Boolean(mobileOpen);
   useEffect(() => {
-    const open = () => setIsConnected(true);
+    if (!isOpen) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    assistantDialog.current?.showModal();
+    return () => {
+      document.body.style.overflow = overflow;
+      previousFocus?.focus({ preventScroll: true });
+    };
+  }, [isOpen]);
+  function closeAssistant() {
+    setIsConnected(false);
+    if (mobileOpen) onMobileOpenChange?.(false);
+  }
+  useEffect(() => {
+    // Closing the mobile panel from the workspace (tab change or back/close)
+    // must also clear the desktop-style connection state.
+    if (mobileOpen === false) setIsConnected(false);
+  }, [mobileOpen]);
+  useEffect(() => {
+    const open = () => {
+      setIsConnected(true);
+      if (mobileOpen !== undefined) onMobileOpenChange?.(true);
+    };
     window.addEventListener("memorica:open-assistant", open);
     return () => window.removeEventListener("memorica:open-assistant", open);
-  }, []);
+  }, [onMobileOpenChange, mobileOpen]);
 
   // Resolve weddingId from URL param if not provided
   useEffect(() => {
@@ -364,21 +393,20 @@ export default function ChatBot({
 
   return (
     <>
-      {isConnected && (
-        <div
-          className="fixed inset-0 z-[998] flex items-end justify-end bg-stone-950/20 backdrop-blur-[2px] sm:items-end sm:p-5"
-          role="presentation"
+      {isOpen && (
+        <dialog
+          ref={assistantDialog}
+          aria-label="Memorica celebration assistant"
+          onCancel={(event) => { event.preventDefault(); closeAssistant(); }}
+          className="fixed inset-0 z-[998] m-0 flex h-[100dvh] max-h-none w-screen max-w-none border-0 bg-transparent p-0 backdrop:bg-stone-950/20 backdrop:backdrop-blur-[2px] sm:items-end sm:justify-end sm:p-5"
           onMouseDown={(event) => {
-            if (event.currentTarget === event.target) setIsConnected(false);
+            if (event.currentTarget === event.target) closeAssistant();
           }}
         >
           <section
-            role="dialog"
-            aria-modal="true"
-            aria-label="Memorica celebration assistant"
-            className="flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-[28px] border border-emerald-100 bg-white shadow-[0_-12px_50px_rgba(6,78,59,0.16)] sm:mb-16 sm:max-h-[680px] sm:w-[390px] sm:rounded-[28px]"
+            className="flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden border-0 bg-white shadow-[0_-12px_50px_rgba(6,78,59,0.16)] sm:mb-16 sm:h-auto sm:max-h-[680px] sm:w-[390px] sm:max-w-[390px] sm:rounded-[28px] sm:border sm:border-emerald-100"
           >
-            <header className="relative overflow-hidden border-b border-emerald-100 bg-gradient-to-br from-emerald-950 via-emerald-900 to-emerald-700 px-5 pb-4 pt-5 text-white">
+            <header className="relative overflow-hidden border-b border-emerald-100 bg-gradient-to-br from-emerald-950 via-emerald-900 to-emerald-700 px-5 pb-4 pt-[calc(16px+env(safe-area-inset-top))] text-white sm:pt-5">
               <div className="mb-4 h-1 w-10 rounded-full bg-white/35 sm:hidden mx-auto" />
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -392,7 +420,7 @@ export default function ChatBot({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setIsConnected(false)}
+                  onClick={closeAssistant}
                   className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white hover:bg-white/20"
                   aria-label="Close assistant"
                 >
@@ -505,7 +533,7 @@ export default function ChatBot({
               </div>
             )}
 
-            <form onSubmit={sendMessage} className="border-t border-stone-200 bg-white p-3 sm:p-4">
+            <form onSubmit={sendMessage} className="border-t border-stone-200 bg-white px-3 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] sm:p-4">
               <div className="flex items-end gap-2 rounded-2xl border border-stone-200 bg-stone-50 p-1.5 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-100">
                 <textarea
                   onChange={(e) => setInput(e.target.value)}
@@ -523,18 +551,21 @@ export default function ChatBot({
               </div>
             </form>
           </section>
-        </div>
+        </dialog>
       )}
 
-      {(!launcherHidden || isConnected) && <button
+      {(!launcherHidden || isOpen) && <button
         type="button"
-        onClick={() => setIsConnected((prev) => !prev)}
+        onClick={() => {
+          if (isConnected || mobileOpen) closeAssistant();
+          else setIsConnected(true);
+        }}
         className="fixed bottom-[calc(78px+env(safe-area-inset-bottom))] right-4 z-30 hidden sm:flex min-h-14 items-center gap-2.5 rounded-full border border-emerald-200 bg-emerald-950 px-4 py-3 text-white shadow-[0_12px_30px_rgba(6,78,59,0.28)] sm:bottom-5 sm:right-5"
-        aria-label={isConnected ? "Close Memorica Assistant" : "Open Memorica Assistant"}
-        aria-expanded={isConnected}
+        aria-label={isOpen ? "Close Memorica Assistant" : "Open Memorica Assistant"}
+        aria-expanded={isOpen}
       >
         <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-white/10">
-          {isConnected ? <X className="h-4 w-4" /> : <Sparkles className="h-4 w-4 text-amber-300" />}
+          {isOpen ? <X className="h-4 w-4" /> : <Sparkles className="h-4 w-4 text-amber-300" />}
         </span>
         <span className="text-left">
           <span className="block text-[9px] font-bold uppercase tracking-[0.16em] text-emerald-200">Memorica</span>

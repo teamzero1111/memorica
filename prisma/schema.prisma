@@ -97,6 +97,7 @@ model Wedding {
   vendorBookings VendorBooking[]
   analytics      AnalyticsEvent[]
   contactTests   WhatsAppContactTest[]
+  invitationCards InvitationCard[]
 
   @@index([ownerUserId])
 }
@@ -225,15 +226,34 @@ model AnalyticsEvent {
 }
 
 model EventAsset {
-  id         String  @id @default(cuid())
-  weddingId  String
-  wedding    Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
-  name       String
-  mime       String
-  scope      String  @default("setup") // "setup" | "social" | "photo" | "receipt"
-  storageUrl String?
-  data       Bytes
+  id              String           @id @default(cuid())
+  weddingId       String
+  wedding         Wedding          @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  name            String
+  mime            String
+  scope           String           @default("setup") // "setup" | "social" | "photo" | "receipt"
+  storageUrl      String?
+  data            Bytes
+  invitationCards InvitationCard[]
   @@index([weddingId])
+}
+
+model InvitationCard {
+  id        String     @id @default(cuid())
+  weddingId String
+  wedding   Wedding    @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  assetId   String
+  asset     EventAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  name      String
+  target    String     @default("overall") // "overall" | sub-event id
+  isDefault Boolean    @default(false)
+  linkKey   String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@unique([weddingId, linkKey])
+  @@index([weddingId, target])
+  @@index([assetId])
 }
 
 model WhatsAppInvitation {

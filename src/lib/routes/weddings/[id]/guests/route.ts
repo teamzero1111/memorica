@@ -1,5 +1,6 @@
 import { contactPreview } from "@/lib/contact-import";
-import { missingEventDetails, invitationOptions } from "@/lib/event-setup";
+import { missingEventDetails } from "@/lib/event-setup";
+import { resolveInvitationChoiceForEvent } from "@/lib/invitations";
 import { normalizeGuestGroup } from "@/lib/format";
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUserFromCookies } from "@/lib/auth";
@@ -162,7 +163,7 @@ export async function PATCH(
     const weddingId = access.wedding.id;
 
     if (body.action === "mark_shared") {
-      if (!invitationOptions(access.wedding).some(option => option.key === body.invitationKey)) return NextResponse.json({error:"Select an available invitation card."},{status:400});
+      if (!(await resolveInvitationChoiceForEvent(access.wedding, body.invitationKey))) return NextResponse.json({error:"Select an available invitation card."},{status:400});
       const { guestId, channel } = body as {
         guestId?: string;
         channel?: string;

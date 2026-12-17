@@ -1,4 +1,5 @@
-import { missingEventDetails, invitationOptions } from "@/lib/event-setup";
+import { missingEventDetails } from "@/lib/event-setup";
+import { resolveInvitationChoiceForEvent } from "@/lib/invitations";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getAuthenticatedUserFromCookies,
@@ -62,9 +63,12 @@ export async function GET(
       matchedGuestDTO.linkedUserId !== currentUser?.id
   );
 
-  const choices = invitationOptions(mapWeddingToDTO(wedding));
-  const requestedKey = req.nextUrl.searchParams.get("invitation") || matchedGuestDTO?.invitationKey;
-  const selected = requestedKey ? choices.find(o => o.key === requestedKey) : choices[0];
+  const weddingDto = mapWeddingToDTO(wedding);
+  const requestedKey = req.nextUrl.searchParams.get("invitation") || matchedGuestDTO?.invitationKey || "overall";
+  const selected = await resolveInvitationChoiceForEvent(
+    { id: wedding.id, eventTitle: wedding.eventTitle, setup: weddingDto.setup },
+    requestedKey
+  );
   if (!selected) return NextResponse.json({error:"This invitation card is unavailable. Please contact the host."}, {status:404});
 
   await trackAnalyticsEvent({
@@ -88,7 +92,6 @@ export async function GET(
     },
   }) : 0;
 
-  const weddingDto = mapWeddingToDTO(wedding);
   return NextResponse.json({
     wedding: {
       id: wedding.id,
@@ -103,6 +106,7 @@ export async function GET(
       moodTheme: weddingDto.moodTheme,
       setup: weddingDto.setup,
       selectedInvitationKey: selected.key,
+      selectedInvitationTarget: selected.target,
       selectedInvitationTitle: selected.title,
       selectedCard: selected.card,
     },

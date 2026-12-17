@@ -9,7 +9,7 @@ function harness({ responses = [], refreshFails = false, count = 1 } = {}) {
   const states = [], requests = [], completed = [], copied = [];
   let cursor = 0;
   const guests = Array.from({ length: count }, (_, i) => ({ id: `guest-${i}`, name: `Guest ${i}`, phone: "+919876543210", inviteToken: `test-token-${i}` }));
-  const mockReact = { ...React, useState(initial) {
+  const mockReact = { ...React, useEffect() {}, useState(initial) {
     const index = cursor++;
     if (!(index in states)) states[index] = initial;
     return [states[index], value => { states[index] = typeof value === "function" ? value(states[index]) : value; }];
@@ -22,6 +22,8 @@ function harness({ responses = [], refreshFails = false, count = 1 } = {}) {
   new Function("require", "module", "exports", "fetch", "navigator", "window", code)(name => {
     if (name === "react") return mockReact;
     if (name === "@/lib/event-setup") return { invitationOptions: () => [{ key: "overall", title: "Test wedding", card: null }, { key:"haldi",title:"Haldi",card:null }] };
+    if (name === "@/lib/types") return { encodeUserHintHeader: () => ({}) };
+    if (name === "@/components/AuthProvider") return { useAuth: () => ({ user: null }) };
     if (name === "./invitations/InvitationSendPreview") return { default: PreviewStub };
     return require(name);
   }, mod, mod.exports, async (url, options) => {

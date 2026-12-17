@@ -3,7 +3,8 @@ import { reserveInvitationSend, completeInvitationSend, InvitationRetryError, ch
 import { deliveryReportingConfig } from "@/lib/whatsapp-delivery";
 import { getAuthenticatedUserFromCookies } from "@/lib/auth";
 import { getWeddingAccess } from "@/lib/db";
-import { invitationOptions, missingEventDetails } from "@/lib/event-setup";
+import { missingEventDetails } from "@/lib/event-setup";
+import { resolveInvitationChoiceForEvent } from "@/lib/invitations";
 import { prisma } from "@/lib/prisma";
 import { validateIdentifier } from "@/lib/contact-validation";
 import { whatsappConfig, whatsappHostAuthorized, whatsappTestRecipients } from "@/lib/whatsapp";
@@ -48,7 +49,7 @@ export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
     const body = await req.json();
     if (body.consentConfirmed !== true || typeof body.guestId !== "string" || typeof body.invitationKey !== "string") return NextResponse.json({error:"Select a guest and invitation, and confirm their permission to receive WhatsApp messages."},{status:400});
     const guest = await prisma.guest.findFirst({where:{id:body.guestId,weddingId:access.wedding.id}});
-    const choice = invitationOptions(access.wedding).find(o=>o.key===body.invitationKey);
+    const choice = await resolveInvitationChoiceForEvent(access.wedding, body.invitationKey);
     if (!guest || !choice) return NextResponse.json({error:"Guest or invitation not found."},{status:404});
     const phone = validateIdentifier(guest.phone || "","phone");
     const url = new URL(`/invite/${access.wedding.slug}`,config.origin);

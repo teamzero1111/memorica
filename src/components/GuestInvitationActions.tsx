@@ -1,15 +1,19 @@
 "use client";
 
-import { useState } from "react";
-import { GuestDTO, WeddingDTO } from "@/lib/types";
+import { useEffect, useState } from "react";
+import { GuestDTO, InvitationLibraryItemDTO, WeddingDTO, encodeUserHintHeader } from "@/lib/types";
+import { useAuth } from "@/components/AuthProvider";
 import { invitationOptions } from "@/lib/event-setup";
 import InvitationSendPreview from "./invitations/InvitationSendPreview";
 
-export default function GuestInvitationActions({ wedding, guests, onCompleted }: {
+export default function GuestInvitationActions({ wedding, guests, onCompleted, initialLibraryItems }: {
   wedding: WeddingDTO;
   guests: GuestDTO[];
   onCompleted: (guestIds: string[]) => Promise<void>;
+  initialLibraryItems?: InvitationLibraryItemDTO[] | null;
 }) {
+  const { user } = useAuth();
+  const [libraryItems, setLibraryItems] = useState<InvitationLibraryItemDTO[] | null>(initialLibraryItems ?? null);
   const [action, setAction] = useState<"copy" | "send" | null>(null);
   const [invitationKey, setInvitationKey] = useState("");
   const [consent, setConsent] = useState(false);
@@ -17,7 +21,25 @@ export default function GuestInvitationActions({ wedding, guests, onCompleted }:
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeType, setNoticeType] = useState<"success" | "error" | "warning">("success");
-  const choices = invitationOptions(wedding);
+  useEffect(() => {
+    if (initialLibraryItems !== undefined) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch(`/api/weddings/${wedding.id}/invitations`, {
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: { ...encodeUserHintHeader(user) },
+        });
+        const data = (await response.json().catch(() => ({}))) as { items?: InvitationLibraryItemDTO[] };
+        if (!cancelled && response.ok && Array.isArray(data.items)) setLibraryItems(data.items);
+      } catch { /* Legacy invitation options remain available. */ }
+    })();
+    return () => { cancelled = true; };
+  }, [wedding.id, user, initialLibraryItems]);
+  const choices = libraryItems
+    ? libraryItems.map(item => ({ key: item.linkKey, title: item.publicTitle || wedding.eventTitle, name: item.name, card: item.asset, target: item.target }))
+    : invitationOptions(wedding).map(item => ({ ...item, name: item.title, target: item.key === "overall" ? "overall" : item.key }));
   const choice = choices.find(item => item.key === invitationKey);
   const missingPhone = guests.some(guest => !guest.phone);
 
@@ -90,9 +112,9 @@ export default function GuestInvitationActions({ wedding, guests, onCompleted }:
         <p className="text-sm text-stone-600">{action === "send" ? "Send directly from Memorica’s WhatsApp business number to" : "Create personal invitation links for"} {guests.length} selected guest(s).</p>
         <ul className="max-h-32 overflow-y-auto text-sm text-stone-600">{guests.map(guest => <li key={guest.id}>{guest.name} · {guest.phone || "No mobile number"}</li>)}</ul>
         <label className="block text-sm font-medium">Event or sub-event invitation<select disabled={busy} value={invitationKey} onChange={e => {setInvitationKey(e.target.value); setConsent(false);}} className="mt-2 w-full rounded-xl border border-stone-300 bg-white p-3">
-          <option value="">Choose an invitation</option>{choices.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+          <option value="">Choose an invitation</option>{choices.map(item => <option key={item.key} value={item.key}>{item.name}</option>)}
         </select></label>
-        {choice && <><InvitationSendPreview wedding={wedding} invitationKey={choice.key} disabled={busy}/>{action === "send" && <p className="text-sm text-stone-600">The approved wedding message includes {wedding.setup.groomName} &amp; {wedding.setup.brideName} and each guest’s personal invitation link.</p>}</>}
+        {choice && <><InvitationSendPreview wedding={wedding} invitationKey={choice.key} libraryItems={libraryItems} disabled={busy}/>{action === "send" && <p className="text-sm text-stone-600">The approved wedding message includes {wedding.setup.groomName} &amp; {wedding.setup.brideName} and each guest’s personal invitation link.</p>}</>}
         {action === "send" && <>
           {missingPhone && <p role="alert" className="text-sm text-red-700">Every selected guest needs a mobile number before sending.</p>}
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={consent} disabled={busy} onChange={e => setConsent(e.target.checked)}/><span>These guests agreed to receive event invitations from Memorica on WhatsApp.</span></label>

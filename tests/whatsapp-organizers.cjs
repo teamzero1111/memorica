@@ -30,7 +30,8 @@ function load(file, mocks = {}) {
       canManage: (id === "event-a" && ["owner-a","coadmin"].includes(userId)) || (id === "event-b" && userId === "owner-b"),
       wedding: {id, slug:id,eventTitle:"Test wedding",eventType:"Wedding",setup:{groomName:"Test Groom",brideName:"Test Bride"}},
     }) },
-    "@/lib/event-setup": { missingEventDetails:() => missingDetails, invitationOptions:() => [{key:"overall",title:"Test wedding"}] },
+    "@/lib/event-setup": { missingEventDetails:() => missingDetails },
+    "@/lib/invitations": { resolveInvitationChoiceForEvent: async (_event, key) => ({key:key||"overall",title:"Test wedding",card:{id:"testcard",name:"card.pdf",mime:"application/pdf"},target:"overall",isDefault:true}) },
     "@/lib/whatsapp": {...transport,sendWhatsAppInvitation:async () => { sends++; return "wamid.mock-only"; }},
     "@/lib/whatsapp-retries": {
       reserveInvitationSend:async input => ({delivery:{id:"test-reservation",guestId:input.guestId,invitationKey:input.invitationKey},queued:false}),

@@ -72,7 +72,8 @@ function load(file, mocks = {}) {
     const sendRoute=load("src/app/api/weddings/[id]/whatsapp/route.ts",{
       "@/lib/auth":{getAuthenticatedUserFromCookies:async()=>validUser},
       "@/lib/db":{getWeddingAccess:async()=>({canManage:true,wedding:{...wedding,setup:{groomName:"Test",brideName:"Couple"}}})},
-      "@/lib/event-setup":{missingEventDetails:()=>[],invitationOptions:()=>[{key:"overall",title:"Test wedding"}]},
+      "@/lib/event-setup":{missingEventDetails:()=>[]},
+      "@/lib/invitations":{resolveInvitationChoiceForEvent:async (_event,key)=>({key:key||"overall",title:"Test wedding",card:{id:"testcard",name:"card.pdf",mime:"application/pdf"},target:"overall",isDefault:true})},
       "@/lib/whatsapp":{...load("src/lib/whatsapp.ts"),sendWhatsAppInvitation:async input=>{
         transportCalls++;assert(/^[a-f0-9]{64}$/.test(input.attemptToken));assert.notEqual(input.attemptToken,oldAttempt);
         if(mode==="early")await deliveryModule.applyDeliveryReports(report("wamid.early","read",{biz_opaque_callback_data:input.attemptToken}));

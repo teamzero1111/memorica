@@ -14,7 +14,7 @@ export interface UserDTO {
   createdAt: string;
 }
 
-import type { EventSetup } from "./event-setup";
+import type { EventMedia, EventSetup } from "./event-setup";
 import type { EventMoodId, GuestGroupId, SocialReactionId } from "./format";
 
 export type EventAccessRole =
@@ -23,6 +23,17 @@ export type EventAccessRole =
   | "close_family"
   | "guest"
   | "none";
+
+export interface InvitationLibraryItemDTO {
+  id: string;
+  linkKey: string;
+  name: string;
+  asset: EventMedia;
+  target: "overall" | string;
+  isDefault: boolean;
+  publicTitle: string;
+  locked?: boolean;
+}
 
 export interface WeddingDTO {
   eventType: string;
