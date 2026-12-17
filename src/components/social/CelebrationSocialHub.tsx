@@ -118,6 +118,7 @@ export default function CelebrationSocialHub({
   const postMediaId = attachment?.id;
   const [postSubEventId, setPostSubEventId] = useState("");
   const [notifyWhatsApp, setNotifyWhatsApp] = useState(true);
+  const [eventInformationUpdate, setEventInformationUpdate] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [moderatingId, setModeratingId] = useState<string | null>(null);
@@ -251,8 +252,8 @@ export default function CelebrationSocialHub({
     if (!wedding || submitting) return;
     const isAnnouncement = canManage && composerMode === "announcement";
     if (!postContent.trim() && !postMediaId) return;
-    if (isAnnouncement && notifyWhatsApp && !postContent.trim()) {
-      setNotice("Add the event details to send this announcement on WhatsApp.");
+    if (canManage && notifyWhatsApp && (isAnnouncement || eventInformationUpdate) && !postContent.trim()) {
+      setNotice("Add the event details to send this update on WhatsApp.");
       return;
     }
     setSubmitting(true);
@@ -283,6 +284,7 @@ export default function CelebrationSocialHub({
         setPostContent("");
         setAttachment(null);
         setNotifyWhatsApp(true);
+        setEventInformationUpdate(false);
         setNotice(
           postNotificationNotice(
             "Announcement posted to the celebration feed.",
@@ -304,6 +306,7 @@ export default function CelebrationSocialHub({
             mediaAssetId: postMediaId,
             subEventId: postSubEventId || null,
             notifyWhatsApp: canManage && notifyWhatsApp,
+            eventInformationUpdate: canManage && eventInformationUpdate,
           }),
         });
         const data = (await res.json().catch(() => ({}))) as HubData & { error?: string };
@@ -312,6 +315,7 @@ export default function CelebrationSocialHub({
         setPostContent("");
         setAttachment(null);
         setNotifyWhatsApp(true);
+        setEventInformationUpdate(false);
         if (data.pendingSubmission) {
           setNotice(
             "Thank you! Your post was sent to the host and will appear here once approved."
@@ -515,7 +519,8 @@ export default function CelebrationSocialHub({
   }
 
   const isAnnouncementComposer = canManage && composerMode === "announcement";
-  const selectedDeliveryEnabled = isAnnouncementComposer
+  const usesEventInfoTemplate = isAnnouncementComposer || eventInformationUpdate;
+  const selectedDeliveryEnabled = usesEventInfoTemplate
     ? broadcast?.hostUpdateDeliveryEnabled : broadcast?.deliveryEnabled;
   const eligibleNotificationCount =
     broadcast?.eligibleCount ?? broadcast?.recipientCount ?? 0;
@@ -829,8 +834,22 @@ export default function CelebrationSocialHub({
                 </span>
               </span>
             </label>
-            {notifyWhatsApp && isAnnouncementComposer && !postContent.trim() && postMediaId && (
-              <p className="text-xs text-stone-600">Add the event details to send this announcement on WhatsApp.</p>
+            {notifyWhatsApp && !isAnnouncementComposer && (
+              <label className="flex min-h-11 items-start gap-2 text-xs font-semibold text-stone-800">
+                <input
+                  type="checkbox"
+                  checked={eventInformationUpdate}
+                  onChange={event => setEventInformationUpdate(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-emerald-700"
+                />
+                <span>
+                  This updates wedding information for confirmed guests
+                  <span className="block font-normal text-stone-500">Use for changes to event details, such as timing, venue, dress code, or travel.</span>
+                </span>
+              </label>
+            )}
+            {notifyWhatsApp && usesEventInfoTemplate && !postContent.trim() && postMediaId && (
+              <p className="text-xs text-stone-600">Add the event details to send this update on WhatsApp.</p>
             )}
           </div>
         )}

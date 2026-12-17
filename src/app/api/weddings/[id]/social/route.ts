@@ -112,12 +112,19 @@ export async function POST(
         pinned: body.action === "pin",
       });
     } else {
+      const content = String(body.content || "");
+      const wantsNotification = body.notifyWhatsApp === true;
+      const access = wantsNotification ? await getWeddingAccess(params.id, user.id) : null;
+      const eventInformationUpdate = body.eventInformationUpdate === true;
+      if (access?.canManage && eventInformationUpdate && !content.trim()) {
+        return NextResponse.json({ error: "Add the event details to send this update on WhatsApp." }, { status: 400 });
+      }
       const created = await createSocialPost({
         weddingIdOrSlug: params.id,
         authorUserId: user.id,
         space: "social",
         kind: body.kind,
-        content: String(body.content || ""),
+        content,
         mediaAssetId: body.mediaAssetId || null,
         subEventId: body.subEventId || null,
       });
@@ -125,16 +132,14 @@ export async function POST(
       // Only an organizer's published (approved) post can prepare intents.
       // Guest posts, pending posts, edits, reactions, comments and moderation
       // never enter this branch.
-      if (body.notifyWhatsApp === true && created.space === "social" && created.status === "approved") {
-        const access = await getWeddingAccess(params.id, user.id);
-        if (access.canManage && access.wedding) {
-          notification = await preparePostNotificationIntents({
-            wedding: access.wedding,
-            postId: created.id,
-            requested: true,
-          });
-          notification.immediateDeliveryStarted = startPostNotificationDelivery(notification);
-        }
+      if (access?.canManage && access.wedding && created.space === "social" && created.status === "approved") {
+        notification = await preparePostNotificationIntents({
+          wedding: access.wedding,
+          postId: created.id,
+          requested: true,
+          eventInformationUpdate,
+        });
+        notification.immediateDeliveryStarted = startPostNotificationDelivery(notification);
       }
     }
     const data = await getSocialHubData(params.id, user.id);

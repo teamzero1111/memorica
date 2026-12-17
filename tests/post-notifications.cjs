@@ -355,11 +355,11 @@ function load(file) {
     }
     assert.equal(sends.length, 0, "Preparing intents never sends WhatsApp messages");
 
-    // Regular posts use the general template, even with the old client flag.
+    // Organizers can explicitly classify factual wedding-information posts as Utility.
     response = await postToSocial({kind: "moment", content: "Please wear emerald for the ceremony", notifyWhatsApp: true, eventInformationUpdate: true});
     assert.equal(response.status, 201);
     data = await response.json();
-    assert.equal(data.notification.kind, "general_post");
+    assert.equal(data.notification.kind, "host_update");
     assert.equal(data.notification.preparedCount, 2);
     assert.equal(immediatePreparations.at(-1).postId, data.notification.postId);
     assert.equal(sends.length, 0, "Publishing never calls the provider");

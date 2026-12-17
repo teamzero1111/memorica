@@ -27,7 +27,7 @@ For a production activation, set `WHATSAPP_POST_VERIFY_SENDER_ON_BUILD=true` alo
 ## Template contracts
 
 - Approval: two body parameters (guest name, event title), and URL button index 0. The approved fixed prefix is `https://memorica-gamma.vercel.app/events/`; suffix `<encoded slug>/social`. Changing an environment URL does not rewrite Meta's approved prefix.
-- Event-detail update: four body parameters (guest name, event title, concise update, post URL). Hosts choose Announcement for factual wedding information such as timing, dress code, venue, or travel arrangements. General photos and social updates belong in Post.
+- Event-detail update: four body parameters (guest name, event title, concise update, post URL). Hosts choose Announcement for factual wedding information such as timing, dress code, venue, or travel arrangements. The Post composer also offers the wedding-information checkbox for a factual wedding update. General photos and social updates use the general-post template.
 - General timeline post: three body parameters (guest name, event title, post URL), no header/button. Template body: “Hi {{1}}, there is a new post from the host of {{2}}. View the post in your Wedding Circle: {{3}} You are receiving this because you opted in to wedding updates.” Original line breaks remain in Meta.
 
 ## Queue behavior
