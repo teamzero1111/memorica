@@ -20,7 +20,9 @@ WHATSAPP_POST_TEMPLATE_LANGUAGE=en_US
 WHATSAPP_POST_TEMPLATE_APPROVED=false
 ```
 
-Set `WHATSAPP_POST_TEMPLATE_APPROVED=true` only after Meta shows that exact English-US template as approved. Redeploy to apply environment changes. Keep all delivery flags false while deploying schema/code changes; set a fresh activation timestamp when enabling production. Jobs created before that cutoff are cancelled instead of unexpectedly sending a backlog. Preview/local environments do not receive the private production schedule.
+Set `WHATSAPP_POST_TEMPLATE_APPROVED=true` only after Meta shows that exact English-US template as approved. Redeploy to apply environment changes. Keep all delivery flags false while deploying schema/code changes; set a fresh activation timestamp when enabling production. Jobs created before that cutoff are cancelled instead of unexpectedly sending a backlog. To activate general posts on their own, set `WHATSAPP_POST_NOTIFICATIONS_START_AT` to a fresh UTC timestamp. This overrides the shared cutoff for general posts only. Leave the shared cutoff unchanged so that the approval and event-detail delivery gates retain their existing behavior. Preview/local environments do not receive the private production schedule.
+
+For a production activation, set `WHATSAPP_POST_VERIFY_SENDER_ON_BUILD=true` alongside the fresh general-post cutoff and `WHATSAPP_POST_EXPECTED_PHONE_NUMBER_ID` set to the connected Meta sender ID. The build must pass a read-only Meta sender lookup before it can go live. The check uses Vercel's stored token without printing it and never sends a message. After verifying the activated deployment, remove the one-time verification toggle and expected sender setting before the next release.
 
 ## Template contracts
 

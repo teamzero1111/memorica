@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "postinstall": "prisma generate && node scripts/copy-pdf-assets.cjs",
-    "build": "prisma generate && node scripts/copy-pdf-assets.cjs && node scripts/migrate-deploy.cjs && next build",
+    "build": "node scripts/verify-whatsapp-sender.cjs && prisma generate && node scripts/copy-pdf-assets.cjs && node scripts/migrate-deploy.cjs && next build",
     "start": "next start",
     "lint": "next lint",
     "db:studio": "prisma studio",

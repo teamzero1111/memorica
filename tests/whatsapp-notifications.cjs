@@ -37,7 +37,7 @@ function load(file) {
       const parameters=payload.template.components[0].parameters;
       assert.equal(parameters.length,payload.template.name==="memorica_wedding_host_update"?4:3);
       assert.match(parameters.at(-1).text,/^https:\/\/memorica\.example\/events\/notification-delivery-test\/posts\//);
-      if(sends===1) await applyDeliveryReports({object:"whatsapp_business_account",entry:[{changes:[{field:"messages",value:{metadata:{phone_number_id:"123456789"},statuses:[{id,status:"read",timestamp:String(Math.floor(Date.now()/1000)),biz_opaque_callback_data:payload.biz_opaque_callback_data}]}}]}]});
+      if(payload.template.name==="memorica_wedding_timeline_post" && sends<=2) await applyDeliveryReports({object:"whatsapp_business_account",entry:[{changes:[{field:"messages",value:{metadata:{phone_number_id:"123456789"},statuses:[{id,status:"read",timestamp:String(Math.floor(Date.now()/1000)),biz_opaque_callback_data:payload.biz_opaque_callback_data}]}}]}]});
       return new Response(JSON.stringify({messages:[{id}]}));
     };
     const general=await job(), utility=await job("host_update");
@@ -122,6 +122,20 @@ function load(file) {
     assert.equal(await prisma.whatsAppUpdateNotification.count({where:{postId:targeted.postId,status:"accepted"}}),8);
     assert.equal((await prisma.whatsAppUpdateNotification.findUniqueOrThrow({where:{id:unrelated.id}})).status,"prepared","Do not send unrelated posts");
     assert.equal((await prisma.whatsAppUpdateNotification.findUniqueOrThrow({where:{id:unrelatedStale.id}})).status,"sending","Targeted cleanup cannot affect another post");
+    // Activate general delivery independently and discard a recent backlog.
+    delete process.env.WHATSAPP_NOTIFICATIONS_START_AT;
+    process.env.WHATSAPP_POST_NOTIFICATIONS_START_AT = new Date().toISOString();
+    const beforeActivation = await job("general_post", { createdAt: new Date(Date.now() - 60_000) });
+    const afterActivation = await job("general_post");
+    const inactiveUtility = await job("host_update");
+    const getStatus = async row => (await prisma.whatsAppUpdateNotification.findUniqueOrThrow({ where: { id: row.id } })).status;
+    const sendsBeforeActivation = sends;
+    await runTimelineNotifications(transport);
+    assert.equal(await getStatus(beforeActivation), "cancelled");
+    assert.equal(await getStatus(afterActivation), "accepted");
+    assert.equal(await getStatus(inactiveUtility), "prepared");
+    assert.equal(sends, sendsBeforeActivation + 1, "Only a new general post reaches Meta after activation");
+
     console.log("PASS: template/config gates, independent notification setup, concurrent claims, post links/payloads, strict eligibility, consent changes, activation cutoff, stale/ambiguous sends, early webhooks and provider opt-outs/cooldowns. All sends mocked.");
   } finally { await prisma.$disconnect(); await database.cleanup(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});
