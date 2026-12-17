@@ -123,6 +123,13 @@ export async function formatSocialPosts(
   }
   const allRows = focusRow ? [focusRow, ...rows] : rows;
 
+  const mediaIds = allRows.flatMap(post => post.mediaAssetId ? [post.mediaAssetId] : []);
+  const assets = mediaIds.length ? await prisma.eventAsset.findMany({
+    where: { weddingId, id: { in: mediaIds } },
+    select: { id: true, mime: true },
+  }) : [];
+  const mediaTypes = new Map(assets.map(asset => [asset.id, asset.mime]));
+
   return allRows.map((p) => {
     const counts: Record<SocialReactionId, number> = { ...EMPTY_REACTIONS };
     const mine: SocialReactionId[] = [];
@@ -145,6 +152,7 @@ export async function formatSocialPosts(
         : "moment") as SocialPostDTO["kind"],
       content: p.content,
       mediaAssetId: p.mediaAssetId,
+      mediaMime: p.mediaAssetId ? mediaTypes.get(p.mediaAssetId) ?? null : null,
       isPinned: p.isPinned,
       status: (["pending", "approved", "rejected"].includes(p.status)
         ? p.status

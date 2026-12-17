@@ -28,6 +28,7 @@ export interface InvitedWeddingSummary extends WeddingDTO {
 }
 
 interface SessionSnapshot {
+  dashboardUnavailable?: boolean;
   signInSession?: string;
   user: UserDTO | null;
   hostedWeddings: HostedWeddingSummary[];
@@ -52,7 +53,12 @@ export async function loadAuthStatus(request: typeof fetch = fetch) {
     read("/api/auth/session"),
   ]);
   const config = configuration.status === "fulfilled" ? configuration.value : null;
-  const data = session.status === "fulfilled" ? session.value : null;
+  let data = session.status === "fulfilled" ? session.value : null;
+  if (!data) {
+    // A failed dashboard lookup does not tell us whether the cookie is valid.
+    try { data = await read("/api/auth/session?identityOnly=1"); }
+    catch { /* Report an unavailable session check to the caller. */ }
+  }
   const configured = typeof config?.googleOAuthConfigured === "boolean"
     ? config.googleOAuthConfigured
     : typeof data?.googleOAuthConfigured === "boolean" ? data.googleOAuthConfigured : null;

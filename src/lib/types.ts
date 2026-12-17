@@ -237,6 +237,7 @@ export interface SocialPostDTO {
   kind: "moment" | "wish" | "plan" | "photo" | "announcement";
   content: string;
   mediaAssetId: string | null;
+  mediaMime?: string | null;
   isPinned: boolean;
   status: "pending" | "approved" | "rejected";
   subEventId: string | null;

@@ -36,7 +36,7 @@ async function dispatch(
 
   // /api/auth/session
   if (p0 === "auth" && p1 === "session" && segments.length === 2) {
-    if (method === "GET") return authSession.GET();
+    if (method === "GET") return authSession.GET(req);
     if (method === "POST") return authSession.POST(req);
     if (method === "PATCH") return authSession.PATCH(req);
     if (method === "DELETE") return authSession.DELETE();

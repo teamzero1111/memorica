@@ -445,6 +445,19 @@ function load(file) {
         { params: { id: event.id } }
       );
 
+    const clip = await prisma.eventAsset.create({
+      data: { weddingId: event.id, name: "announcement.mp4", mime: "video/mp4", scope: "social", data: Buffer.from("fixture") },
+    });
+    response = await postUpdate({ mediaAssetId: clip.id, notifyWhatsApp: false });
+    assert.equal(response.status, 201, "An organizer can publish a media-only announcement");
+    data = await response.json();
+    assert.equal(data.notification.status, "not_requested", "Clearing the checkbox suppresses WhatsApp");
+    const mirrored = await prisma.socialPost.findFirst({ where: { sourceUpdateId: data.update.id } });
+    assert.equal(mirrored.kind, "announcement");
+    assert.equal(mirrored.mediaAssetId, clip.id);
+    response = await postUpdate({ textContent: "Invalid attachment", mediaAssetId: "missing" });
+    assert.equal(response.status, 400);
+
     // Announcement without the checkbox prepares nothing.
     response = await postUpdate({
       textContent: "Announcement without notification",

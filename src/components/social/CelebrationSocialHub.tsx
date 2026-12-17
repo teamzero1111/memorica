@@ -10,6 +10,7 @@ import {
   Clock3,
   Ellipsis,
   ImagePlus,
+  Video,
   Lock,
   MapPin,
   Megaphone,
@@ -113,10 +114,11 @@ export default function CelebrationSocialHub({
   const [ceremonyFilter, setCeremonyFilter] = useState<CeremonyFilter>("all");
   const [composerMode, setComposerMode] = useState<"post" | "announcement">("post");
   const [postContent, setPostContent] = useState("");
-  const [postMediaId, setPostMediaId] = useState<string | null>(null);
+  const [attachment, setAttachment] = useState<{ id: string; mime: string } | null>(null);
+  const postMediaId = attachment?.id;
   const [postSubEventId, setPostSubEventId] = useState("");
   const [eventInformationUpdate, setEventInformationUpdate] = useState(false);
-  const [notifyWhatsApp, setNotifyWhatsApp] = useState(false);
+  const [notifyWhatsApp, setNotifyWhatsApp] = useState(true);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [moderatingId, setModeratingId] = useState<string | null>(null);
@@ -210,7 +212,7 @@ export default function CelebrationSocialHub({
     return () => window.removeEventListener("keydown", onKey);
   }, [approvalOpen]);
 
-  async function uploadImage(file: File): Promise<string> {
+  async function uploadMedia(file: File): Promise<{ id: string; mime: string }> {
     if (!wedding) throw new Error("Event not loaded.");
     const form = new FormData();
     form.append("file", file);
@@ -221,26 +223,25 @@ export default function CelebrationSocialHub({
       body: form,
     });
     const data = (await res.json().catch(() => ({}))) as {
-      asset?: { id: string };
+      asset?: { id: string; mime: string };
       error?: string;
     };
     if (!res.ok || !data.asset) {
       throw new Error(data.error || `Upload failed (HTTP ${res.status}).`);
     }
-    return data.asset.id;
+    return data.asset;
   }
 
-  async function handlePostPhotoSelect(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handlePostMediaSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
     setUploadingMedia(true);
     setNotice("");
     try {
-      const id = await uploadImage(file);
-      setPostMediaId(id);
+      setAttachment(await uploadMedia(file));
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not upload photo.");
+      setNotice(err instanceof Error ? err.message : "Could not upload attachment.");
     } finally {
       setUploadingMedia(false);
     }
@@ -250,7 +251,7 @@ export default function CelebrationSocialHub({
     e.preventDefault();
     if (!wedding || submitting) return;
     const isAnnouncement = canManage && composerMode === "announcement";
-    if (!postContent.trim() && (isAnnouncement || !postMediaId)) return;
+    if (!postContent.trim() && !postMediaId) return;
     setSubmitting(true);
     setNotice("");
     try {
@@ -266,6 +267,7 @@ export default function CelebrationSocialHub({
             textContent: postContent,
             subEventId: postSubEventId || null,
             category: "announcement",
+            mediaAssetId: postMediaId,
             eventInformationUpdate,
             notifyWhatsApp,
           }),
@@ -277,8 +279,9 @@ export default function CelebrationSocialHub({
         };
         if (!res.ok) throw new Error(data.error || "Could not publish announcement.");
         setPostContent("");
+        setAttachment(null);
         setEventInformationUpdate(false);
-        setNotifyWhatsApp(false);
+        setNotifyWhatsApp(true);
         setNotice(
           postNotificationNotice(
             "Announcement posted to the celebration feed.",
@@ -307,8 +310,8 @@ export default function CelebrationSocialHub({
         if (!res.ok) throw new Error(data.error || "Could not share moment.");
         applyHubData(data);
         setPostContent("");
-        setPostMediaId(null);
-        setNotifyWhatsApp(false);
+        setAttachment(null);
+        setNotifyWhatsApp(true);
         setEventInformationUpdate(false);
         if (data.pendingSubmission) {
           setNotice(
@@ -690,8 +693,9 @@ export default function CelebrationSocialHub({
                     </div>
                     <p className="text-sm text-stone-800 whitespace-pre-line leading-relaxed">{post.content}</p>
                     {post.mediaAssetId && (
-                      <img
-                        src={`/api/media/${post.mediaAssetId}`}
+                      <FeedAttachment
+                        id={post.mediaAssetId}
+                        mime={post.mediaMime}
                         alt="Guest photo awaiting approval"
                         className="max-h-64 w-full rounded-xl object-contain bg-stone-50 border border-stone-100"
                       />
@@ -772,19 +776,20 @@ export default function CelebrationSocialHub({
         </div>
 
 
-        {postMediaId && !isAnnouncementComposer && (
+        {attachment && (
           <div className="relative rounded-xl overflow-hidden border border-stone-200 bg-stone-50">
-            <img
-              src={`/api/media/${postMediaId}`}
-              alt="Attached celebration photo"
+            <FeedAttachment
+              id={attachment.id}
+              mime={attachment.mime}
+              alt="Attached photo or video"
               className="max-h-64 w-full object-contain"
             />
             <button
               type="button"
-              onClick={() => setPostMediaId(null)}
+              onClick={() => setAttachment(null)}
               className="absolute top-2 right-2 rounded-full bg-stone-900/75 px-3 py-1 text-xs font-semibold text-white"
             >
-              Remove photo
+              Remove attachment
             </button>
           </div>
         )}
@@ -837,42 +842,50 @@ export default function CelebrationSocialHub({
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {!isAnnouncementComposer ? (
-            <div className="flex flex-wrap gap-2">
-              <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 active:scale-95">
-                <Camera className="h-4 w-4 text-rose-700" />
-                {uploadingMedia ? "Uploading..." : "Take photo"}
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  disabled={uploadingMedia || submitting}
-                  onChange={handlePostPhotoSelect}
-                  className="hidden"
-                />
-              </label>
-              <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 active:scale-95">
-                <ImagePlus className="h-4 w-4 text-rose-700" />
-                {uploadingMedia ? "Uploading..." : "Upload photo"}
-                <input
-                  type="file"
-                  accept="image/*"
-                  disabled={uploadingMedia || submitting}
-                  onChange={handlePostPhotoSelect}
-                  className="hidden"
-                />
-              </label>
-            </div>
-          ) : (
-            <span />
-          )}
+          <div className="flex flex-wrap gap-2">
+            <label className="inline-flex min-h-11 cursor-pointer focus-within:ring-2 focus-within:ring-emerald-600 items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 active:scale-95">
+              <Camera className="h-4 w-4 text-rose-700" />
+              {uploadingMedia ? "Uploading..." : "Take photo"}
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                disabled={uploadingMedia || submitting}
+                onChange={handlePostMediaSelect}
+                className="sr-only"
+              />
+            </label>
+            <label className="inline-flex min-h-11 cursor-pointer focus-within:ring-2 focus-within:ring-emerald-600 items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-100">
+              <Video className="h-4 w-4 text-rose-700" />
+              Record video
+              <input
+                type="file"
+                accept="video/*"
+                capture="environment"
+                disabled={uploadingMedia || submitting}
+                onChange={handlePostMediaSelect}
+                className="sr-only"
+              />
+            </label>
+            <label className="inline-flex min-h-11 cursor-pointer focus-within:ring-2 focus-within:ring-emerald-600 items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 active:scale-95">
+              <ImagePlus className="h-4 w-4 text-rose-700" />
+              {uploadingMedia ? "Uploading..." : "Upload photo or video"}
+              <input
+                type="file"
+                accept="image/*,video/mp4,video/webm"
+                disabled={uploadingMedia || submitting}
+                onChange={handlePostMediaSelect}
+                className="sr-only"
+              />
+            </label>
+          </div>
 
           <button
             type="submit"
             disabled={
               submitting ||
               uploadingMedia ||
-              (!postContent.trim() && (isAnnouncementComposer || !postMediaId))
+              (!postContent.trim() && !postMediaId)
             }
             className="mood-button inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-semibold shadow-sm disabled:opacity-40 transition"
           >
@@ -1041,8 +1054,9 @@ export default function CelebrationSocialHub({
               </p>
 
               {post.mediaAssetId && (
-                <img
-                  src={`/api/media/${post.mediaAssetId}`}
+                <FeedAttachment
+                        id={post.mediaAssetId}
+                        mime={post.mediaMime}
                   alt="Celebration moment"
                   className="max-h-96 w-full rounded-2xl object-contain bg-stone-50 border border-stone-100"
                 />
@@ -1184,4 +1198,16 @@ export default function CelebrationSocialHub({
       )}
     </div>
   );
+}
+
+function FeedAttachment({ id, mime, alt, className }: {
+  id: string;
+  mime?: string | null;
+  alt: string;
+  className: string;
+}) {
+  const src = `/api/media/${id}`;
+  return mime?.startsWith("video/")
+    ? <video src={src} aria-label={alt} className={className} playsInline controls preload="metadata" />
+    : <img src={src} alt={alt} className={className} />;
 }

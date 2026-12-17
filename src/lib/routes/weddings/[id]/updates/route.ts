@@ -111,8 +111,9 @@ export async function POST(
 
   try {
     const body = await req.json();
-    const { textContent, category, isPinned, subEventId, notifyWhatsApp, eventInformationUpdate } = body as {
+    const { textContent, category, isPinned, subEventId, notifyWhatsApp, eventInformationUpdate, mediaAssetId } = body as {
       textContent?: string;
+      mediaAssetId?: string | null;
       category?: UpdateCategory;
       isPinned?: boolean;
       subEventId?: string | null;
@@ -124,6 +125,7 @@ export async function POST(
       weddingId: access.wedding.id,
       authorUserId: user.id,
       textContent: textContent || "",
+      mediaAssetId: typeof mediaAssetId === "string" ? mediaAssetId : null,
       category,
       isPinned,
       subEventId: subEventId ?? null,

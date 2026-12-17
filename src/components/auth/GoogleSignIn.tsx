@@ -15,6 +15,11 @@ export function GoogleSignIn({ configured, loading, accountError, href, onRetry 
         <Chrome className="h-5 w-5 text-emerald-700" />Continue with Google
       </a>
     )}
+    {configured === true && !new URLSearchParams(href.split("?")[1]).get("claimInviteToken") && (
+      <a href={href + (href.includes("?") ? "&" : "?") + "chooseAccount=1"} className="flex min-h-11 items-center justify-center text-sm font-medium text-emerald-800 underline underline-offset-4">
+        Choose a different Google account
+      </a>
+    )}
     {configured === false && (
       <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Google sign-in is being set up. Please try again once the organizer has completed the configuration.</p>
     )}

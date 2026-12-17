@@ -66,16 +66,17 @@ export async function upload(req: NextRequest, weddingId: string) {
   }
 
   const formatError =
-    scope === "social" || scope === "photo"
-      ? "Choose a JPG, PNG, WebP or GIF photo under 20 MB."
+    scope === "social"
+      ? "Choose a JPG, PNG, WebP or GIF photo, or an MP4/WebM video up to 4 MB."
+      : scope === "photo" ? "Choose a JPG, PNG, WebP or GIF photo under 20 MB."
       : "Choose a JPG, PNG, WebP, GIF or PDF up to 20 MB, or an MP4/WebM video up to 4 MB.";
 
   try {
     const form = await req.formData();
     const file = form.get("file");
     const allowed: readonly string[] =
-      scope === "social" || scope === "photo"
-        ? ALLOWED_IMAGE_TYPES
+      scope === "photo" ? ALLOWED_IMAGE_TYPES : scope === "social"
+        ? ALLOWED_MEDIA_TYPES.filter(mime => mime !== "application/pdf")
         : ALLOWED_MEDIA_TYPES;
 
     if (!isUploadedFile(file) || !file.size) {
@@ -116,7 +117,7 @@ export async function upload(req: NextRequest, weddingId: string) {
       return NextResponse.json({ error: formatError }, { status: 400 });
     }
     if (detectedMime.startsWith("video/") && data.length > MAX_INVITATION_VIDEO_BYTES) {
-      return NextResponse.json({ error: "Invitation videos must be 4 MB or smaller. Export a smaller MP4 and try again." }, { status: 413 });
+      return NextResponse.json({ error: "Videos must be 4 MB or smaller. Export a smaller MP4 and try again." }, { status: 413 });
     }
 
     const rawName =

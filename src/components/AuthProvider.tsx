@@ -57,6 +57,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState("");
   const [signInSession, setSignInSession] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const lastVerifiedUserId = useRef<string | undefined>();
+  const authRequest = useRef(0);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalOptions, setModalOptions] = useState<AuthModalOptions>({});
@@ -65,30 +67,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { if (modalOpen) authDialog.current?.showModal(); }, [modalOpen]);
 
   const refreshAuth = useCallback(async (quiet = false) => {
+    const requestId = ++authRequest.current;
     if (!quiet) setLoading(true);
     setAuthError("");
     try {
       const status = await loadAuthStatus();
+      if (requestId !== authRequest.current) return;
       setGoogleOAuthConfigured(status.googleOAuthConfigured);
       if (status.session) {
         const data = status.session;
         setUser(data.user);
         setSignInSession(data.signInSession || null);
-        setHostedWeddings(data.hostedWeddings);
-        setInvitedWeddings(data.invitedWeddings);
+        if (!data.dashboardUnavailable || lastVerifiedUserId.current !== data.user?.id) {
+          setHostedWeddings(data.hostedWeddings);
+          setInvitedWeddings(data.invitedWeddings);
+        }
+        lastVerifiedUserId.current = data.user?.id;
         try {
           if (data.user) window.localStorage.setItem("wm_cached_user", JSON.stringify(data.user));
           else window.localStorage.removeItem("wm_cached_user");
         } catch { /* Storage restrictions must not prevent sign-in. */ }
       } else {
-        setUser(null);
-        setSignInSession(null);
-        setHostedWeddings([]);
-        setInvitedWeddings([]);
         setAuthError("We couldn’t load your account. Please try again.");
       }
     } finally {
-      if (!quiet) setLoading(false);
+      if (requestId === authRequest.current) setLoading(false);
     }
   }, []);
 
@@ -114,6 +117,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: "DELETE",
       credentials: "same-origin",
     });
+    ++authRequest.current;
+    lastVerifiedUserId.current = undefined;
+    setLoading(false);
     setUser(null);
     setSignInSession(null);
     setHostedWeddings([]);

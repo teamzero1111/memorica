@@ -158,32 +158,40 @@ async function buildUserDashboardSummary(userId: string) {
   };
 }
 
-async function loadSession() {
-  const user = await getAuthenticatedUserFromCookies();
-  if (!user) {
-    return NextResponse.json({
-      user: null,
+function logSessionError(error: unknown) {
+  const code = error && typeof error === "object" && "code" in error &&
+    typeof error.code === "string" && /^P\d{4}$/.test(error.code) ? error.code : "unavailable";
+  console.error("[Memorica auth] Account status unavailable.", { code });
+}
+
+export async function GET(req: NextRequest) {
+  const headers = { "Cache-Control": "private, no-store" };
+  try {
+    const user = await getAuthenticatedUserFromCookies();
+    const base = {
+      user,
       hostedWeddings: [],
       invitedWeddings: [],
       googleOAuthConfigured: googleConfigured(),
-    });
-  }
+      signInSession: user?.sessionStartedAt,
+    };
+    if (!user) return NextResponse.json(base, { headers });
 
-  const summary = await buildUserDashboardSummary(user.id);
-  const res = NextResponse.json({ ...summary, signInSession: user.sessionStartedAt });
-
-  return res;
-}
-
-export async function GET() {
-  try {
-    return await loadSession();
+    // Identify returning users independently of the slower dashboard queries.
+    if (req.nextUrl.searchParams.get("identityOnly") === "1") {
+      return NextResponse.json({ ...base, dashboardUnavailable: true }, { headers });
+    }
+    try {
+      const summary = await buildUserDashboardSummary(user.id);
+      return NextResponse.json({ ...base, ...summary }, { headers });
+    } catch (error) {
+      logSessionError(error);
+      return NextResponse.json({ ...base, dashboardUnavailable: true }, { headers });
+    }
   } catch (error) {
-    const code = error && typeof error === "object" && "code" in error &&
-      typeof error.code === "string" && /^P\d{4}$/.test(error.code) ? error.code : "unavailable";
-    console.error("[Memorica auth] Account status unavailable.", { code });
+    logSessionError(error);
     return NextResponse.json({ error: "We couldn’t load your account. Please try again." }, {
-      status: 503, headers: { "Cache-Control": "no-store" },
+      status: 503, headers,
     });
   }
 }

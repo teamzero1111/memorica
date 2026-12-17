@@ -40,6 +40,14 @@ function load(file, mocks = {}) {
   status = await loadAuthStatus(async url => url.endsWith("/config") ? json({ googleOAuthConfigured: false }) : json(emptySession));
   assert.equal(status.googleOAuthConfigured, false);
 
+  status = await loadAuthStatus(async url => {
+    if (url.endsWith("/config")) return json({ googleOAuthConfigured: true });
+    if (url.endsWith("identityOnly=1")) return json({ ...emptySession, user: { id: "verified" }, dashboardUnavailable: true });
+    return json({}, 503);
+  });
+  assert.equal(status.session.user.id, "verified");
+  assert.equal(status.session.dashboardUnavailable, true);
+
   const { GoogleSignIn } = load("src/components/auth/GoogleSignIn.tsx");
   const markup = props => renderToStaticMarkup(React.createElement(GoogleSignIn, {
     loading: false, accountError: "", href: "/api/auth/google", onRetry() {}, ...props,
@@ -75,11 +83,22 @@ function load(file, mocks = {}) {
       "@/lib/auth": { getAuthenticatedUserFromCookies: async () => { throw Object.assign(new Error("private connection password"), { code: "P2021" }); } },
       "@/lib/db": {}, "@/lib/prisma": {},
     });
-    response = await session.GET();
+    response = await session.GET(new NextRequest("https://memorica.example/api/auth/session"));
     assert.equal(response.status, 503);
     assert.equal((await response.json()).error, errorText);
     assert(JSON.stringify(logged).includes("P2021"));
     assert(!JSON.stringify(logged).includes("private connection password"));
+
+    const degraded = load("src/lib/routes/auth/session/route.ts", {
+      "@/lib/auth": { getAuthenticatedUserFromCookies: async () => ({ id: "verified", sessionStartedAt: "test" }) },
+      "@/lib/db": {}, "@/lib/prisma": { prisma: { user: { findUnique: async () => { throw new Error("dashboard unavailable"); } } } },
+    });
+    response = await degraded.GET(new NextRequest("https://memorica.example/api/auth/session"));
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("Cache-Control"), /no-store/);
+    const body = await response.json();
+    assert.equal(body.user.id, "verified");
+    assert.equal(body.dashboardUnavailable, true);
   } finally { console.error = originalError; }
   console.log("PASS: loading, configured, unconfigured, network and database error states; Google readiness independent of account loading; retry UI; sanitized server errors.");
 })().catch(error => { console.error(error); process.exitCode = 1; });

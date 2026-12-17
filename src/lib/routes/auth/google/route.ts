@@ -1,12 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GOOGLE_FLOW_COOKIE, GOOGLE_FLOW_SECONDS, googleConfigured, googleRequestOrigin, googleRedirectUri, newGoogleFlow } from "@/lib/google-oauth";
+import { getAuthenticatedUserFromCookies, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { GOOGLE_FLOW_COOKIE, GOOGLE_FLOW_SECONDS, googleConfigured, googleRequestOrigin, googleRedirectUri, newGoogleFlow, safeReturnTo } from "@/lib/google-oauth";
 export async function GET(req: NextRequest) {
   const origin = googleRequestOrigin(req);
+  const returnTo = safeReturnTo(req.nextUrl.searchParams.get("returnTo"));
+  const claimInviteToken = req.nextUrl.searchParams.get("claimInviteToken") || "";
+  const chooseAccount = Boolean(claimInviteToken) || req.nextUrl.searchParams.get("chooseAccount") === "1";
+  if (!chooseAccount && req.cookies.has(SESSION_COOKIE_NAME)) {
+    try {
+      if (await getAuthenticatedUserFromCookies()) {
+        return NextResponse.redirect(new URL(returnTo, origin), {
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+    } catch {
+      return NextResponse.json({ error: "We couldn’t check your session. Please try again." }, {
+        status: 503, headers: { "Cache-Control": "no-store" },
+      });
+    }
+  }
   if (!googleConfigured()) return NextResponse.redirect(new URL("/login?notice=google_oauth_unconfigured",origin));
   try {
-    const {flow,cookie,challenge} = newGoogleFlow(req.nextUrl.searchParams.get("returnTo") || "/",req.nextUrl.searchParams.get("claimInviteToken") || "");
+    const {flow,cookie,challenge} = newGoogleFlow(returnTo, claimInviteToken);
     const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-    url.search = new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID!,redirect_uri:googleRedirectUri(origin),response_type:"code",scope:"openid email profile",state:flow.state,code_challenge:challenge,code_challenge_method:"S256",prompt:"select_account"}).toString();
+    const params = new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID!,redirect_uri:googleRedirectUri(origin),response_type:"code",scope:"openid email profile",state:flow.state,code_challenge:challenge,code_challenge_method:"S256"});
+    if (chooseAccount) params.set("prompt", "select_account");
+    url.search = params.toString();
     const response = NextResponse.redirect(url);
     response.cookies.set(GOOGLE_FLOW_COOKIE,cookie,{httpOnly:true,secure:req.nextUrl.protocol === "https:",sameSite:"lax",path:"/api/auth/google",maxAge:GOOGLE_FLOW_SECONDS});
     response.headers.set("Cache-Control","no-store");

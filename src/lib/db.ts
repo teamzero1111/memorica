@@ -1769,6 +1769,7 @@ export async function createEventUpdate(params: {
   weddingId: string;
   authorUserId: string;
   textContent: string;
+  mediaAssetId?: string | null;
   category?: UpdateCategory;
   isPinned?: boolean;
   subEventId?: string | null;
@@ -1780,8 +1781,8 @@ export async function createEventUpdate(params: {
   );
 
   const textContent = params.textContent.trim();
-  if (!textContent) {
-    throw new Error("Update content cannot be empty.");
+  if (!textContent && !params.mediaAssetId) {
+    throw new Error("Write an announcement or attach a photo or video.");
   }
 
   const subEventId = resolveSubEventId(wedding, params.subEventId);
@@ -1790,6 +1791,13 @@ export async function createEventUpdate(params: {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${wedding.id}:pin`}, 0))::text`;
       await tx.socialPost.updateMany({ where: { weddingId: wedding.id, space: "social", isPinned: true }, data: { isPinned: false } });
       await tx.eventUpdate.updateMany({ where: { weddingId: wedding.id, isPinned: true }, data: { isPinned: false } });
+    }
+    const attachment = params.mediaAssetId ? await tx.eventAsset.findFirst({
+      where: { id: params.mediaAssetId, weddingId: wedding.id, scope: "social" },
+      select: { id: true },
+    }) : null;
+    if (params.mediaAssetId && !attachment) {
+      throw new Error("Attachment not found for this event.");
     }
     const update = await tx.eventUpdate.create({
       data: {
@@ -1812,6 +1820,7 @@ export async function createEventUpdate(params: {
         space: "social",
         kind: "announcement",
         content: textContent,
+        mediaAssetId: attachment?.id,
         isPinned: Boolean(params.isPinned),
         status: "approved",
         subEventId,
