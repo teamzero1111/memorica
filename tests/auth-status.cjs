@@ -48,6 +48,15 @@ function load(file, mocks = {}) {
   assert.equal(status.session.user.id, "verified");
   assert.equal(status.session.dashboardUnavailable, true);
 
+  const recheckPaths = [];
+  status = await loadAuthStatus(async url => {
+    recheckPaths.push(url);
+    return url.endsWith("/config") ? json({ googleOAuthConfigured: true }) :
+      json({ ...emptySession, user: { id: "verified" }, dashboardUnavailable: true });
+  }, true);
+  assert.equal(status.session.user.id, "verified");
+  assert.deepEqual(recheckPaths, ["/api/auth/config", "/api/auth/session?identityOnly=1"]);
+
   const { GoogleSignIn } = load("src/components/auth/GoogleSignIn.tsx");
   const markup = props => renderToStaticMarkup(React.createElement(GoogleSignIn, {
     loading: false, accountError: "", href: "/api/auth/google", onRetry() {}, ...props,

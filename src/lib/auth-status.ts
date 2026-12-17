@@ -35,7 +35,7 @@ interface SessionSnapshot {
   invitedWeddings: InvitedWeddingSummary[];
 }
 
-export async function loadAuthStatus(request: typeof fetch = fetch) {
+export async function loadAuthStatus(request: typeof fetch = fetch, identityOnly = false) {
   async function read(path: string) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
@@ -50,11 +50,11 @@ export async function loadAuthStatus(request: typeof fetch = fetch) {
 
   const [configuration, session] = await Promise.allSettled([
     read("/api/auth/config"),
-    read("/api/auth/session"),
+    read(identityOnly ? "/api/auth/session?identityOnly=1" : "/api/auth/session"),
   ]);
   const config = configuration.status === "fulfilled" ? configuration.value : null;
   let data = session.status === "fulfilled" ? session.value : null;
-  if (!data) {
+  if (!data && !identityOnly) {
     // A failed dashboard lookup does not tell us whether the cookie is valid.
     try { data = await read("/api/auth/session?identityOnly=1"); }
     catch { /* Report an unavailable session check to the caller. */ }

@@ -15,7 +15,7 @@ export function GoogleSignIn({ configured, loading, accountError, href, onRetry 
         <Chrome className="h-5 w-5 text-emerald-700" />Continue with Google
       </a>
     )}
-    {configured === true && !new URLSearchParams(href.split("?")[1]).get("claimInviteToken") && (
+    {configured === true && (
       <a href={href + (href.includes("?") ? "&" : "?") + "chooseAccount=1"} className="flex min-h-11 items-center justify-center text-sm font-medium text-emerald-800 underline underline-offset-4">
         Choose a different Google account
       </a>

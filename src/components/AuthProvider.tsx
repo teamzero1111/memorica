@@ -35,7 +35,7 @@ interface AuthContextValue {
   invitedWeddings: InvitedWeddingSummary[];
   loading: boolean;
   googleOAuthConfigured: boolean | null;
-  refreshAuth: (quiet?: boolean) => Promise<void>;
+  refreshAuth: (quiet?: boolean, identityOnly?: boolean) => Promise<UserDTO | null | undefined>;
   signOut: () => Promise<void>;
   openAuthModal: (options?: AuthModalOptions) => void;
   closeAuthModal: () => void;
@@ -66,12 +66,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const authDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (modalOpen) authDialog.current?.showModal(); }, [modalOpen]);
 
-  const refreshAuth = useCallback(async (quiet = false) => {
+  const refreshAuth = useCallback(async (quiet = false, identityOnly = false) => {
     const requestId = ++authRequest.current;
     if (!quiet) setLoading(true);
     setAuthError("");
     try {
-      const status = await loadAuthStatus();
+      const status = await loadAuthStatus(fetch, identityOnly);
       if (requestId !== authRequest.current) return;
       setGoogleOAuthConfigured(status.googleOAuthConfigured);
       if (status.session) {
@@ -87,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (data.user) window.localStorage.setItem("wm_cached_user", JSON.stringify(data.user));
           else window.localStorage.removeItem("wm_cached_user");
         } catch { /* Storage restrictions must not prevent sign-in. */ }
+        return data.user;
       } else {
         setAuthError("We couldn’t load your account. Please try again.");
       }

@@ -39,6 +39,8 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
   const [shareDates, setShareDates] = useState(draft?.shareDates ?? guest?.sharePlannedDates ?? false);
   const [confirming, setConfirming] = useState(inPrompt);
   const [busy, setBusy] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(false);
+  const pendingChoice = useRef<Response | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [saved, setSaved] = useState(false);
@@ -50,7 +52,11 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
 
   useEffect(() => {
     setSaved(false);
-    if (user && (inPrompt || confirmAfterSignIn || draft?.response)) setConfirming(true);
+    if (user && pendingChoice.current) {
+      setResponse(pendingChoice.current);
+      pendingChoice.current = null;
+      setConfirming(true);
+    } else if (user && (inPrompt || confirmAfterSignIn || draft?.response)) setConfirming(true);
     else { setConfirming(false); setResponse(null); }
   }, [user?.id, confirmAfterSignIn, draft?.response, inPrompt]);
   useEffect(() => {
@@ -70,11 +76,26 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
       returnTo: rsvpReturnPath(window.location.href, { slug, invitationKey }),
     });
   }
-  function choose(value: Response) {
+  async function choose(value: Response) {
     if (value === "yes" && response !== "yes") setDatesLater(false);
     setResponse(value); setError(""); setSaved(false);
-    if (!user) signIn(value);
-    else setConfirming(true);
+    if (user) {
+      setConfirming(true);
+      return;
+    }
+    if (preview) {
+      signIn(value);
+      return;
+    }
+    setCheckingSession(true);
+    pendingChoice.current = value;
+    try {
+      const account = await auth.refreshAuth(true, true);
+      if (account === null) signIn(value);
+      else if (account === undefined) setError("We couldn’t check your sign-in. Please try your RSVP choice again.");
+    } finally {
+      setCheckingSession(false);
+    }
   }
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setError("");
@@ -115,7 +136,7 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
     </div>
     : <form onSubmit={submit} className="mt-4 space-y-4">
       <p className="text-sm text-stone-600">Choose Yes, No or Maybe to continue.</p>
-      <div className="grid grid-cols-3 gap-2" role="group" aria-label="Your RSVP response">{(["yes", "no", "maybe"] as const).map(value => <button type="button" key={value} aria-pressed={response === value} onClick={() => choose(value)} className={`min-h-12 rounded-xl border px-3 text-base font-semibold ${response === value ? "border-emerald-800 bg-emerald-800 text-white" : "border-stone-300 bg-white text-stone-700"}`}>{value === "yes" ? "Yes" : value === "no" ? "No" : "Maybe"}</button>)}</div>
+      <div className="grid grid-cols-3 gap-2" role="group" aria-label="Your RSVP response">{(["yes", "no", "maybe"] as const).map(value => <button type="button" key={value} aria-pressed={response === value} onClick={() => void choose(value)} disabled={checkingSession || authLoading} className={`min-h-12 rounded-xl border px-3 text-base font-semibold ${response === value ? "border-emerald-800 bg-emerald-800 text-white" : "border-stone-300 bg-white text-stone-700"}`}>{value === "yes" ? "Yes" : value === "no" ? "No" : "Maybe"}</button>)}</div>
       {user && confirming && response === "yes" && <div className="space-y-3">
         {!datesLater && <label className="block text-sm font-medium">Arrival date<DateInput type="date" required={dateRequired} value={arrival} onInput={e => setArrival(e.currentTarget.value)} onChange={e => setArrival(e.target.value)} className="mt-1 min-h-12 w-full rounded-xl border border-stone-300 bg-white p-3 text-base"/></label>}
         <label className="flex min-h-11 items-center gap-3 text-sm text-stone-600"><input type="checkbox" checked={datesLater} onChange={e => setDatesLater(e.target.checked)} className="h-5 w-5 accent-emerald-700"/>I’ll confirm my arrival date later</label>
@@ -126,7 +147,7 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
         <div className="flex items-center justify-between gap-2 text-xs text-stone-500"><span className="min-w-0 break-words">Replying as {user.name}</span><button type="button" onClick={auth.editContactDetails} className="min-h-11 shrink-0 text-emerald-800 underline">Edit contact details</button></div>
         <button disabled={!response || busy || authLoading || (dateRequired && !arrival)} className="min-h-12 w-full rounded-xl bg-emerald-800 px-4 font-semibold text-white disabled:opacity-40">{busy ? "Saving…" : "Confirm RSVP"}</button>
       </>}
-      {!user && <p className="text-xs text-stone-500">Choose a response to sign in. You’ll confirm it after signing in.</p>}
+      {!user && <p role="status" className="text-xs text-stone-500">{checkingSession || authLoading ? "Checking your sign-in…" : "Choose a response to continue. If needed, you’ll be asked to sign in."}</p>}
       {user && !confirming && guest?.rsvpStatus === "yes" && <p className="rounded-xl bg-white p-3 text-sm text-emerald-900">{guestAccessLabel(guest.accessStatus,guest.rsvpStatus)}</p>}
       {user && !confirming && guest?.rsvpStatus && guest.rsvpStatus !== "pending" && <p className="text-xs text-stone-500">Previously saved: {guest.rsvpStatus.toUpperCase()}. Select an option to change your RSVP.</p>}
       {!feedAllowed && <p className="text-xs text-stone-500">RSVP Yes and host approval open your Wedding Circle.</p>}

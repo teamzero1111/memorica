@@ -18,10 +18,21 @@ const g=load('src/lib/google-oauth.ts');
    assert.equal(returning.headers.get('location'),'https://memorica.example'+returnTo);
    assert.equal(returning.headers.get('Cache-Control'),'no-store');
  }
- for(const query of ['claimInviteToken=private-link','chooseAccount=1']){
-   const explicit=await start.GET(new NextRequest('https://memorica.example/api/auth/google?'+query,{headers:{Cookie:'wm_prod_session=test-session'}}));
-   assert.equal(new URL(explicit.headers.get('location')).searchParams.get('prompt'),'select_account');
- }
+ const personalQuery = new URLSearchParams({ returnTo: '/?view=invited&rsvp=confirm&rsvpEvent=second-event&rsvpInvitation=ceremony-test', claimInviteToken: 'private-link' });
+ const personalUrl = 'https://memorica.example/api/auth/google?' + personalQuery;
+ const personal = await start.GET(new NextRequest(personalUrl, { headers: { Cookie: 'wm_prod_session=test-session' } }));
+ const inviteDestination = new URL(personal.headers.get('location'));
+ assert.equal(inviteDestination.origin, 'https://memorica.example');
+ assert.equal(inviteDestination.pathname, '/invite/second-event');
+ assert.equal(inviteDestination.searchParams.get('guest'), 'private-link');
+ assert.equal(inviteDestination.searchParams.get('invitation'), 'ceremony-test');
+ assert.equal(inviteDestination.searchParams.get('rsvp'), 'confirm');
+ assert.equal(personal.cookies.get(g.GOOGLE_FLOW_COOKIE), undefined, 'A valid session should not start another OAuth flow');
+ const noCookie = await start.GET(new NextRequest(personalUrl));
+ assert.equal(new URL(noCookie.headers.get('location')).searchParams.get('prompt'), 'select_account');
+ const explicit = await start.GET(new NextRequest(personalUrl + '&chooseAccount=1', { headers: { Cookie: 'wm_prod_session=test-session' } }));
+ assert.equal(new URL(explicit.headers.get('location')).origin, 'https://accounts.google.com');
+ assert.equal(new URL(explicit.headers.get('location')).searchParams.get('prompt'), 'select_account');
  let userCreates=0,sessionCreates=0,claimStatus=null,lastClaimToken=null;const callback=load('src/lib/routes/auth/google/callback/route.ts',{'@/lib/auth':{SESSION_COOKIE_NAME:'wm_prod_session',createDatabaseSession:async()=>{sessionCreates++;return{rawToken:'test-session',expiresAt:new Date(Date.now()+60000)}}},'@/lib/db':{upsertVerifiedUser:async p=>{userCreates++;lastClaimToken=p.claimInviteToken||null;assert.equal(p.googleSub,'google-sub');return{user:{id:'test-user'},claimStatus}}}});
  const fetchOriginal=global.fetch;let calls=[];global.fetch=async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify(String(url).includes('/token')?{access_token:'test-access-token'}:{sub:'google-sub',email:'test@gmail.com',email_verified:true}),{status:200})};
  let req=new NextRequest('https://memorica.example/api/auth/google/callback?code=code&state=wrong',{headers:{Cookie:`${g.GOOGLE_FLOW_COOKIE}=${cookie}`}});response=await callback.GET(req);assert.equal(calls.length,0);assert(response.headers.get('location').includes('oauth_failed'));
