@@ -136,6 +136,21 @@ function load(file) {
     assert.equal(await getStatus(inactiveUtility), "prepared");
     assert.equal(sends, sendsBeforeActivation + 1, "Only a new general post reaches Meta after activation");
 
+    process.env.WHATSAPP_UPDATE_NOTIFICATIONS_START_AT = new Date().toISOString();
+    const earlierAnnouncement = await job("host_update", { createdAt: new Date(Date.now() - 60_000) });
+    const newAnnouncement = await job("host_update");
+    const legacyAnnouncement = await job("general_post");
+    await prisma.socialPost.update({ where: { id: legacyAnnouncement.postId }, data: { kind: "announcement" } });
+    for (const row of [earlierAnnouncement, newAnnouncement, legacyAnnouncement]) {
+      await runTimelineNotifications(transport, { postId: row.postId });
+    }
+    assert.equal(await getStatus(earlierAnnouncement), "cancelled");
+    const newRow = await prisma.whatsAppUpdateNotification.findUniqueOrThrow({ where: { id: newAnnouncement.id } });
+    assert.equal(newRow.status, "accepted");
+    assert.equal(newRow.templateName, "memorica_wedding_host_update");
+    assert.equal(await getStatus(legacyAnnouncement), "cancelled");
+    assert.equal(sends, sendsBeforeActivation + 2, "Only the new announcement reaches the Utility sender");
+
     console.log("PASS: template/config gates, independent notification setup, concurrent claims, post links/payloads, strict eligibility, consent changes, activation cutoff, stale/ambiguous sends, early webhooks and provider opt-outs/cooldowns. All sends mocked.");
   } finally { await prisma.$disconnect(); await database.cleanup(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

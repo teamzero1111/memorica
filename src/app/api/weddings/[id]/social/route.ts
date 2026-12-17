@@ -132,7 +132,6 @@ export async function POST(
             wedding: access.wedding,
             postId: created.id,
             requested: true,
-            eventInformationUpdate: body.eventInformationUpdate === true,
           });
           notification.immediateDeliveryStarted = startPostNotificationDelivery(notification);
         }

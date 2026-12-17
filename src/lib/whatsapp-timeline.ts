@@ -66,9 +66,11 @@ export async function runTimelineNotifications(transport: typeof fetch = fetch, 
     if (post.authorUserId !== post.wedding.ownerUserId && !(authorRole?.membershipStatus === "active" && ["host", "co_admin"].includes(authorRole.role))) {
       await cancel("This post is no longer published by an event organizer."); return;
     }
-    // The organizer explicitly declares factual wedding-information updates at
-    // preparation time, whether published as a post or an announcement.
-    // Preserve linkage checks without limiting information to two categories.
+    // Existing announcements may have been queued using the general-post
+    // template. Do not send those legacy notifications after this rollout.
+    if (kind === "general_post" && (post.kind === "announcement" || post.sourceUpdateId)) {
+      await cancel("This announcement was queued before announcement notifications were enabled."); return;
+    }
     if (row.updateId !== post.sourceUpdateId) {
       await cancel("This notification no longer matches its published announcement."); return;
     }

@@ -355,11 +355,11 @@ function load(file) {
     }
     assert.equal(sends.length, 0, "Preparing intents never sends WhatsApp messages");
 
-    // Informational direct posts may use the approved event-detail template.
+    // Regular posts use the general template, even with the old client flag.
     response = await postToSocial({kind: "moment", content: "Please wear emerald for the ceremony", notifyWhatsApp: true, eventInformationUpdate: true});
     assert.equal(response.status, 201);
     data = await response.json();
-    assert.equal(data.notification.kind, "host_update");
+    assert.equal(data.notification.kind, "general_post");
     assert.equal(data.notification.preparedCount, 2);
     assert.equal(immediatePreparations.at(-1).postId, data.notification.postId);
     assert.equal(sends.length, 0, "Publishing never calls the provider");
@@ -507,31 +507,23 @@ function load(file) {
       assert.equal(intent.targetPath, `/events/${event.slug}/posts/${schedulePost.id}`);
     }
 
-    // Regular announcement category is a general post and must not use the host-update template.
+    // Announcement mode selects the host-update template without a second checkbox.
     response = await postUpdate({
-      textContent: "Generic celebratory announcement",
+      textContent: "Meet the shuttle at the main gate",
       category: "announcement",
       notifyWhatsApp: true,
     });
     assert.equal(response.status, 201);
     data = await response.json();
-    const generalUpdateId = data.update.id;
-    assert.equal(data.notification.kind, "general_post");
-    const generalIntents = await prisma.whatsAppUpdateNotification.findMany({
-      where: { updateId: generalUpdateId },
-    });
-    assert.equal(generalIntents.length, 2);
-    assert.ok(generalIntents.every((row) => row.templateName === null));
-    assert.ok(generalIntents.every((row) => row.kind === "general_post"));
-
-    // Informational announcements are not restricted to schedule/venue categories.
-    response = await postUpdate({textContent: "Ceremony dress code is emerald", category: "announcement", notifyWhatsApp: true, eventInformationUpdate: true});
-    assert.equal(response.status, 201);
-    data = await response.json();
+    const announcementId = data.update.id;
     assert.equal(data.notification.kind, "host_update");
-    assert.equal(data.notification.preparedCount, 2);
-    assert.equal(immediatePreparations.at(-1).postId, data.notification.postId);
-    assert.equal(sends.length, 0);
+    const announcementIntents = await prisma.whatsAppUpdateNotification.findMany({
+      where: { updateId: announcementId },
+    });
+    assert.equal(announcementIntents.length, 2);
+    assert.ok(announcementIntents.every(row =>
+      row.kind === "host_update" && row.templateName === "memorica_wedding_host_update"
+    ));
 
     // Editing an update never creates or changes notification intents.
     const totalBeforeEdit = await prisma.whatsAppUpdateNotification.count();

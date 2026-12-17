@@ -111,15 +111,18 @@ export async function POST(
 
   try {
     const body = await req.json();
-    const { textContent, category, isPinned, subEventId, notifyWhatsApp, eventInformationUpdate, mediaAssetId } = body as {
+    const { textContent, category, isPinned, subEventId, notifyWhatsApp, mediaAssetId } = body as {
       textContent?: string;
       mediaAssetId?: string | null;
       category?: UpdateCategory;
       isPinned?: boolean;
       subEventId?: string | null;
       notifyWhatsApp?: boolean;
-      eventInformationUpdate?: boolean;
     };
+
+    if (notifyWhatsApp === true && !textContent?.trim()) {
+      return NextResponse.json({ error: "Add the event details to send this announcement on WhatsApp." }, { status: 400 });
+    }
 
     const update = await createEventUpdate({
       weddingId: access.wedding.id,
@@ -137,7 +140,7 @@ export async function POST(
       wedding: access.wedding,
       update,
       requested: notifyWhatsApp === true,
-      eventInformationUpdate: eventInformationUpdate === true,
+      eventInformationUpdate: true,
     });
     notification.immediateDeliveryStarted = startPostNotificationDelivery(notification);
 
