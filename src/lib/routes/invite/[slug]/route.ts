@@ -11,6 +11,7 @@ import {
   mapWeddingToDTO,
   trackAnalyticsEvent,
 } from "@/lib/db";
+import { savedWhatsAppConsentNumber } from "@/lib/guest-access";
 import { prisma } from "@/lib/prisma";
 import { GuestRsvpError, submitSignedInRsvp } from "@/lib/guest-rsvp";
 
@@ -92,6 +93,12 @@ export async function GET(
     },
   }) : 0;
 
+  const consentGuest = currentUser && matchedGuestDTO?.linkedUserId === currentUser.id
+    ? matchedGuestRow || await prisma.guest.findUnique({
+        where: { id: matchedGuestDTO.id },
+        select: { linkedUserId: true, phone: true, whatsappConsentAt: true, whatsappConsentPhone: true },
+      })
+    : null;
   return NextResponse.json({
     wedding: {
       id: wedding.id,
@@ -119,7 +126,8 @@ export async function GET(
           inviteToken: matchedGuestDTO.inviteToken,
           rsvpStatus: matchedGuestDTO.rsvpStatus,
           accessStatus: matchedGuestDTO.accessStatus,
-          whatsappApprovalOptIn: matchedGuestDTO.whatsappApprovalOptIn,
+          whatsappApprovalOptIn: Boolean(savedWhatsAppConsentNumber(consentGuest, currentUser)),
+          whatsappConsentNumber: savedWhatsAppConsentNumber(consentGuest, currentUser),
           rsvpNote: matchedGuestDTO.rsvpNote || "",
           rsvpUpdatedAt: matchedGuestDTO.rsvpUpdatedAt,
           partySize: matchedGuestDTO.partySize,

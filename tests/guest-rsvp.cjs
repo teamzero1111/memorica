@@ -35,7 +35,8 @@ function load(file){
     currentUser=user;
     assert.equal((await post({rsvpStatus:"yes"})).status,422,"A communication number is required");
     await saveUserWhatsAppNumber(user.id,"+919876543210",{name:"Confirmed Guest",optIn:false});
-    assert.equal((await prisma.user.findUnique({where:{id:user.id}})).whatsappConsentAt,null,"Saving contact details must not silently opt in");
+    currentUser = await prisma.user.findUnique({ where: { id: user.id } });
+    assert.equal(currentUser.whatsappConsentAt,null,"Saving contact details must not silently opt in");
     assert.equal((await prisma.guest.findUnique({where:{id:unrelated.id}})).linkedUserId,null,"Self-declared numbers must never claim another invitation");
     assert.equal((await getWeddingAccess(event.id,user.id)).canViewUpdates,false);
     assert.equal((await post({rsvpStatus:"yes"})).status,400,"Yes requires an arrival date or an explicit confirm-later choice");
@@ -54,6 +55,22 @@ function load(file){
     assert.notEqual(response.id,unrelated.id,"No phone matching at the RSVP boundary");
     assert.equal((await prisma.guest.findUnique({where:{id:unrelated.id}})).rsvpStatus,"pending");
     assert.equal((await getWeddingAccess(event.id,user.id)).canViewUpdates,false,"A new Yes waits for host approval");
+    const consentFromInvite = async () => {
+      const result = await route.GET(new NextRequest("https://memorica.example/api/invite/" + event.slug), { params: { slug: event.slug } });
+      assert.equal(result.status, 200);
+      return (await result.json()).personalizedGuest.whatsappConsentNumber;
+    };
+    assert.equal(await consentFromInvite(), null, "An RSVPed guest without prior consent starts unchecked");
+    const staleNumber = await post({ rsvpStatus: "yes", arrivalLater: true, whatsappOptIn: true, whatsappOptInPhone: "+919000000000" });
+    assert.equal(staleNumber.status, 409, "A draft cannot opt in a different number");
+    assert.equal((await post({ rsvpStatus: "yes", arrivalLater: true, whatsappOptIn: true, whatsappOptInPhone: currentUser.whatsappPhone })).status, 200);
+    assert.equal(await consentFromInvite(), currentUser.whatsappPhone, "Matching event consent is returned to its owner");
+    await prisma.guest.update({ where: { id: response.id }, data: { whatsappConsentPhone: "+919000000000" } });
+    assert.equal(await consentFromInvite(), null, "Consent for a different number is never preselected");
+    assert.equal((await post({ rsvpStatus: "yes", arrivalLater: true, whatsappOptIn: false, whatsappOptInPhone: currentUser.whatsappPhone })).status, 200);
+    const optedOut = await prisma.guest.findUniqueOrThrow({ where: { id: response.id } });
+    assert.equal(optedOut.whatsappConsentAt, null);
+    assert.equal(await consentFromInvite(), null);
     await load("src/lib/guest-approvals.ts").reviewGuestApprovals({eventId:event.id,actorId:owner.id,guestIds:[response.id],decision:"approve"});
     assert.equal((await getWeddingAccess(event.id,user.id)).canViewUpdates,true);
     await prisma.guest.update({where:{id:response.id},data:{partySize:4,rsvpNote:"Keep historical notes"}});
@@ -64,7 +81,7 @@ function load(file){
     assert.equal((await getWeddingAccess(event.id,user.id)).canAccessSocial,false,"No must revoke feed access");
     assert.equal(await prisma.guest.count({where:{weddingId:event.id,linkedUserId:user.id}}),1,"Updates should reuse the account’s own RSVP");
     await saveUserWhatsAppNumber(other.id,"+919876543210",{optIn:true});
-    currentUser=other;
+    currentUser=await prisma.user.findUnique({where:{id:other.id}});
     const denied=await post({rsvpStatus:"no",inviteToken:response.inviteToken});
     assert.equal(denied.status,409,"A different verified Google account cannot edit a claimed invitation");
     assert.equal((await prisma.guest.findUnique({where:{id:response.id}})).linkedUserId,user.id);

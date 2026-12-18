@@ -7,7 +7,7 @@ import { CheckCircle2 } from "lucide-react";
 import { arrivalDateBounds } from "@/lib/arrival-date";
 import DateInput from "@/components/DateInput";
 import { useAuth } from "@/components/AuthProvider";
-import { validPhone } from "@/lib/contact-validation";
+import { validPhone, normalizeWhatsAppPhone } from "@/lib/contact-validation";
 import { readRsvpDraft, writeRsvpDraft } from "@/lib/rsvp-draft";
 import { rsvpReturnPath } from "@/lib/guest-rsvp-navigation";
 import { guestAccessLabel, type GuestAccessStatus } from "@/lib/guest-access";
@@ -16,13 +16,13 @@ import type { RsvpStatus } from "@/lib/types";
 type Response = Exclude<RsvpStatus, "pending">;
 export interface RsvpGuest {
   id: string; name: string; inviteToken: string; rsvpStatus: RsvpStatus;
-  accessStatus?: GuestAccessStatus; whatsappApprovalOptIn?: boolean; plannedArrival?: string | null; sharePlannedDates: boolean; claimedByOther?: boolean;
+  accessStatus?: GuestAccessStatus; whatsappConsentNumber?: string | null; plannedArrival?: string | null; sharePlannedDates: boolean; claimedByOther?: boolean;
 }
 
-export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, canViewUpdates, canManage = false, onSaved, eventDate, eventEndDate, preview = false, confirmAfterSignIn = false, inPrompt = false }: {
+export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, savedConsentNumber, canViewUpdates, canManage = false, onSaved, eventDate, eventEndDate, preview = false, confirmAfterSignIn = false, inPrompt = false }: {
   slug: string; invitationKey: string; inviteToken?: string; guest: RsvpGuest | null; revealed?: boolean;
   canViewUpdates: boolean; canManage?: boolean; onSaved: (response?: Response) => Promise<void>;
-  eventDate: string; eventEndDate?: string | null;
+  eventDate: string; eventEndDate?: string | null; savedConsentNumber?: string | null;
   preview?: boolean; confirmAfterSignIn?: boolean;
   inPrompt?: boolean;
 }) {
@@ -47,7 +47,10 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
   const [notice, setNotice] = useState("");
   const [saved, setSaved] = useState(false);
   const [accessStatus,setAccessStatus] = useState<GuestAccessStatus>(guest?.accessStatus || "pending");
-  const [whatsappOptIn,setWhatsappOptIn] = useState(guest?.whatsappApprovalOptIn === true);
+  const [whatsappChoice, setWhatsappChoice] = useState<{ userId: string; phone: string; checked: boolean } | null>(null);
+  const whatsappNumber = normalizeWhatsAppPhone(user?.whatsappPhone);
+  const currentChoice = whatsappChoice?.userId === user?.id && whatsappChoice?.phone === whatsappNumber ? whatsappChoice : null;
+  const whatsappOptIn = Boolean(whatsappNumber && (currentChoice?.checked ?? ((savedConsentNumber ?? guest?.whatsappConsentNumber) === whatsappNumber)));
   const section = useRef<HTMLElement>(null);
   const guestToken = inviteToken || guest?.inviteToken;
   const arrivalBounds = arrivalDateBounds(eventDate, eventEndDate);
@@ -109,7 +112,9 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
     try {
       const res = await fetch(`/api/invite/${slug}`, {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ whatsappOptIn, rsvpStatus: response, inviteToken: guestToken, invitationKey,
+        body: JSON.stringify({
+          ...(response === "yes" && currentChoice ? { whatsappOptIn, whatsappOptInPhone: whatsappNumber } : {}),
+          rsvpStatus: response, inviteToken: guestToken, invitationKey,
           plannedArrival: response === "yes" && !datesLater ? arrival : null,
           arrivalLater: response === "yes" && datesLater,
           sharePlannedDates: response === "yes" && !datesLater && shareDates }),
@@ -148,8 +153,28 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
         {!datesLater && <label className="flex min-h-11 items-center gap-3 text-xs text-stone-600"><input type="checkbox" checked={shareDates} onChange={e => setShareDates(e.target.checked)} className="h-5 w-5 shrink-0 accent-emerald-700"/>Let other invited guests see my arrival date</label>}
       </div>}
       {user && confirming && <>
-        {response === "yes" && <label className="flex items-start gap-3 text-xs text-stone-600"><input type="checkbox" checked={whatsappOptIn} onChange={e=>setWhatsappOptIn(e.target.checked)} className="mt-1 h-5 w-5 shrink-0 accent-emerald-700"/>I agree to receive my access approval and important updates about this event from Memorica on WhatsApp. (Optional)</label>}
         <div className="flex items-center justify-between gap-2 text-xs text-stone-500"><span className="min-w-0 break-words">Replying as {user.name}</span><button type="button" onClick={auth.editContactDetails} className="min-h-11 shrink-0 text-emerald-800 underline">Edit contact details</button></div>
+        {response === "yes" && (
+          <label className="flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border border-emerald-200 bg-white p-3 text-sm font-semibold text-emerald-950">
+            <input
+              type="checkbox"
+              checked={whatsappOptIn}
+              disabled={!whatsappNumber || busy}
+              onChange={event => {
+                if (whatsappNumber) setWhatsappChoice({ userId: user.id, phone: whatsappNumber, checked: event.target.checked });
+              }}
+              className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-700"
+            />
+            <span>
+              Send me WhatsApp updates for this event
+              <span className="mt-1 block text-xs font-normal text-stone-600">
+                {whatsappNumber
+                  ? "Optional. Receive your access approval and event updates from Memorica."
+                  : "Add your WhatsApp number in contact details to opt in."}
+              </span>
+            </span>
+          </label>
+        )}
         <button disabled={!response || busy || authLoading || (dateRequired && (!arrival || arrivalOutsideWindow))} className="min-h-12 w-full rounded-xl bg-emerald-800 px-4 font-semibold text-white disabled:opacity-40">{busy ? "Saving…" : "Confirm RSVP"}</button>
       </>}
       {!user && <p role="status" className="text-xs text-stone-500">{checkingSession || authLoading ? "Checking your sign-in…" : "Choose a response to continue. If needed, you’ll be asked to sign in."}</p>}

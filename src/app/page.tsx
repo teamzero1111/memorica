@@ -411,7 +411,8 @@ export default function HomePage() {
                         {w.venue}
                       </p>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600 sm:mt-4 sm:border-t sm:border-rose-100 sm:pt-3">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 sm:mt-4 sm:border-t sm:border-rose-100 sm:pt-3">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600">
                       <span className="hidden font-semibold text-stone-800 sm:inline">
                         {w.stats.totalGuests} guests
                       </span>
@@ -423,16 +424,15 @@ export default function HomePage() {
                           {remainingGuests} remaining
                         </span>
                       )}
-                      <span className="font-semibold text-emerald-900">{w.stats.yesCount} coming</span>
+                      <span className="font-semibold text-emerald-900">{w.stats.yesCount} {w.stats.yesCount === 1 ? "guest" : "guests"} attending</span>
                       {w.stats.conflictCount > 0 && (
                         <span className="hidden text-amber-700 font-semibold sm:inline">
                           · {w.stats.conflictCount} conflicts
                         </span>
                       )}
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-2.5 sm:mt-4">
+                      </div>
                       <Link
-                        className="card-primary"
+                        className="card-primary ml-auto"
                         href={`/host/weddings/${w.id}`}
                       >
                         {remainingSetup.length

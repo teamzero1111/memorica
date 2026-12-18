@@ -1,7 +1,7 @@
 import { arrivalDateBounds } from "./arrival-date";
 import { prisma } from "./prisma";
 import { submitGuestRsvp } from "./db";
-import { validPhone } from "./contact-validation";
+import { validPhone, normalizeWhatsAppPhone } from "./contact-validation";
 import type { RsvpStatus } from "./types";
 
 export class GuestRsvpError extends Error {
@@ -35,6 +35,10 @@ export async function submitSignedInRsvp(userId: string | undefined, slug: strin
     }
   }
   if (body.whatsappOptIn !== undefined && typeof body.whatsappOptIn !== "boolean") throw new Error("Choose whether to receive event notifications.");
+  if (body.whatsappOptInPhone !== undefined &&
+      normalizeWhatsAppPhone(typeof body.whatsappOptInPhone === "string" ? body.whatsappOptInPhone : null) !== normalizeWhatsAppPhone(user.whatsappPhone)) {
+    throw new GuestRsvpError("Your WhatsApp number changed. Check your contact details and choose again.", 409, "whatsapp_number_changed");
+  }
   const event = await prisma.wedding.findFirst({ where: { OR: [{slug}, {id:slug}] }, select: { id: true, date: true, endDate: true } });
   if (!event) throw new Error("Wedding invitation not found.");
   const bounds = arrivalDateBounds(event.date.toISOString(), event.endDate?.toISOString());

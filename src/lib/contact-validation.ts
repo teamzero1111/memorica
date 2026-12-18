@@ -18,3 +18,12 @@ export function validateIdentifier(value: string, channel: string): string {
   if (channel !== "phone" || !validPhone(value)) throw new Error("Select your country code and enter a valid phone number for that country.");
   return parsePhoneNumberFromString(value)!.number;
 }
+
+export function normalizeWhatsAppPhone(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    return validateIdentifier(value, "phone");
+  } catch {
+    return null;
+  }
+}

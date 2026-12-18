@@ -1,3 +1,5 @@
+import { normalizeWhatsAppPhone } from "./contact-validation";
+
 /** Attendance is separate from membership. Organizers retain their role access. */
 export function canViewCelebration(isOrganizer: boolean, rsvpStatus?: string | null, accessStatus?: string | null): boolean {
   return isOrganizer || (rsvpStatus === "yes" && accessStatus === "approved");
@@ -51,4 +53,20 @@ export function guestAccessLabel(status?: string | null, rsvp?: string | null) {
   if (status === "declined") return "Request declined";
   if (rsvp !== "yes") return "Invitation only";
   return status === "approved" ? "Wedding Circle approved" : "Waiting for host approval";
+}
+
+/** Return the current viewer's number only for consent recorded on that number. */
+export function savedWhatsAppConsentNumber(
+  guest: {
+    linkedUserId?: string | null;
+    phone?: string | null;
+    whatsappConsentAt?: Date | null;
+    whatsappConsentPhone?: string | null;
+  } | null | undefined,
+  viewer: { id: string; whatsappPhone?: string | null } | null | undefined,
+): string | null {
+  if (!viewer || guest?.linkedUserId !== viewer.id || !guest.whatsappConsentAt) return null;
+  const current = normalizeWhatsAppPhone(viewer.whatsappPhone);
+  return current && normalizeWhatsAppPhone(guest.phone) === current &&
+    normalizeWhatsAppPhone(guest.whatsappConsentPhone) === current ? current : null;
 }

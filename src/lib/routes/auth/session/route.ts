@@ -19,7 +19,7 @@ import {
   trackAnalyticsEvent,
 } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
-import { accountGuest, canViewCelebration } from "@/lib/guest-access";
+import { accountGuest, canViewCelebration, savedWhatsAppConsentNumber } from "@/lib/guest-access";
 
 async function buildUserDashboardSummary(userId: string) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
@@ -143,6 +143,7 @@ async function buildUserDashboardSummary(userId: string) {
         | "maybe",
       myAccessStatus: accessStatus,
       myInviteToken: guestRecord?.inviteToken,
+      myWhatsAppConsentNumber: savedWhatsAppConsentNumber(guestRecord, user),
       myInvitationKey: guestRecord?.invitationKey || "overall",
       updatesCount: canViewCelebration(false, guestRecord?.rsvpStatus, accessStatus) ? w.updates.length : 0,
     };

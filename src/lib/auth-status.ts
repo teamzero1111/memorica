@@ -23,6 +23,7 @@ export interface InvitedWeddingSummary extends WeddingDTO {
   myRsvpStatus: RsvpStatus;
   myAccessStatus?: import("./guest-access").GuestAccessStatus;
   myInviteToken?: string;
+  myWhatsAppConsentNumber?: string | null;
   myInvitationKey?: string;
   updatesCount: number;
 }

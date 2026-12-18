@@ -10,7 +10,7 @@ import { pendingRsvpEvents, rsvpPromptKey } from "@/lib/pending-rsvp";
 import GuestRsvp from "./GuestRsvp";
 import type { InvitedWeddingSummary } from "@/lib/auth-status";
 
-type PromptEvent = Pick<InvitedWeddingSummary, "id" | "slug" | "eventTitle" | "date" | "endDate" | "venue" | "setup" | "myInvitationKey" | "myInviteToken" | "myRsvpStatus" | "myAccessStatus">;
+type PromptEvent = Pick<InvitedWeddingSummary, "id" | "slug" | "eventTitle" | "date" | "endDate" | "venue" | "setup" | "myInvitationKey" | "myInviteToken" | "myRsvpStatus" | "myAccessStatus" | "myWhatsAppConsentNumber">;
 
 export default function PendingRsvpPrompt({ signInSession, suspended }: { signInSession: string | null; suspended: boolean }) {
   const { user, invitedWeddings, hostedWeddings, loading } = useAuth();
@@ -50,7 +50,7 @@ export default function PendingRsvpPrompt({ signInSession, suspended }: { signIn
         const res = await fetch(`/api/invite/${encodeURIComponent(requestedSlug)}?${new URLSearchParams({invitation: requestedInvitation})}`, { credentials: "same-origin", cache: "no-store", signal: controller.signal });
         const data = await res.json();
         if (!res.ok || controller.signal.aborted || data.viewerAccess.canManage || data.personalizedGuest?.claimedByOther) return;
-        setPublicEvent({ ...data.wedding, myInvitationKey: data.wedding.selectedInvitationKey, myInviteToken: data.personalizedGuest?.inviteToken, myRsvpStatus: data.personalizedGuest?.rsvpStatus || "pending", myAccessStatus: data.personalizedGuest?.accessStatus || "pending" });
+        setPublicEvent({ ...data.wedding, myInvitationKey: data.wedding.selectedInvitationKey, myInviteToken: data.personalizedGuest?.inviteToken, myWhatsAppConsentNumber: data.personalizedGuest?.whatsappConsentNumber, myRsvpStatus: data.personalizedGuest?.rsvpStatus || "pending", myAccessStatus: data.personalizedGuest?.accessStatus || "pending" });
       } catch { /* An unavailable public invitation must not block the dashboard. */ }
     })();
     return () => controller.abort();
@@ -88,7 +88,7 @@ export default function PendingRsvpPrompt({ signInSession, suspended }: { signIn
     <div className="mt-4 rounded-xl bg-stone-50 p-3"><h3 className="break-words font-serif text-xl text-emerald-950">{event.eventTitle}</h3><p className="mt-1 text-xs text-stone-600">{formatWeddingDateRange(event.date, event.endDate)} · {event.venue}</p></div>
     {notice && <p className="mt-3 text-sm text-emerald-800">{notice}</p>}
     <p className="mt-3 text-sm text-stone-600">{event.myRsvpStatus === "pending" ? "Your RSVP has not been submitted yet." : `Currently saved: ${event.myRsvpStatus.toUpperCase()}. Your new choice is saved only after you confirm.`}</p>
-    <GuestRsvp eventDate={event.date} eventEndDate={event.endDate} key={event.id} inPrompt slug={event.slug} invitationKey={invitationKey} inviteToken={event.myInviteToken} guest={null} canViewUpdates={false} confirmAfterSignIn={returningFromEvent} onSaved={async response => {
+    <GuestRsvp eventDate={event.date} eventEndDate={event.endDate} key={event.id} inPrompt slug={event.slug} invitationKey={invitationKey} inviteToken={event.myInviteToken} savedConsentNumber={event.myWhatsAppConsentNumber} guest={null} canViewUpdates={false} confirmAfterSignIn={returningFromEvent} onSaved={async response => {
       setNotice(`Your RSVP for ${event.eventTitle} was saved${response ? `: ${response.toUpperCase()}` : ""}.`);
       if (event.slug === requestedSlug) setCompletedRequest(requestKey);
     }}/>

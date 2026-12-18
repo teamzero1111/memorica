@@ -1,7 +1,7 @@
 // Server-only. One eligibility implementation for recipient counts, approval
 // notifications and timeline post notification intents.
 import { prisma } from "./prisma";
-import { validateIdentifier } from "./contact-validation";
+import { normalizeWhatsAppPhone } from "./contact-validation";
 import { accountGuest, isEligibleWhatsAppNotificationRecipient } from "./guest-access";
 import { whatsappConfig } from "./whatsapp";
 
@@ -13,14 +13,7 @@ export interface EligibleEventRecipient {
   consentAt: Date;
 }
 
-export function normalizeWhatsAppPhone(value: string | null | undefined): string | null {
-  if (!value) return null;
-  try {
-    return validateIdentifier(value, "phone");
-  } catch {
-    return null;
-  }
-}
+export { normalizeWhatsAppPhone } from "./contact-validation";
 
 /**
  * The recipient number is the linked account's WhatsApp number (or the guest
