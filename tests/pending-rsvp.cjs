@@ -38,7 +38,7 @@ function load(file){
    if(index===7)await prisma.eventMembership.create({data:{weddingId:event.id,userId:guest.id,role:"co_admin",membershipStatus:"active"}});
    events.push(event);
   }
-  let response=await auth.GET();assert.equal(response.status,200);let data=await response.json();
+  let response=await auth.GET(new NextRequest("https://example.test/api/auth/session"));assert.equal(response.status,200);let data=await response.json();
   assert(data.signInSession,"Sign-in has a stable, non-credential prompt scope");assert(!JSON.stringify(data).includes(session.rawToken),"Never return session credentials to the client");
   assert.equal(data.invitedWeddings.length,6,"Managed events remain outside the guest RSVP queue");
   let pending=pendingRsvpEvents(data.invitedWeddings);
@@ -55,20 +55,20 @@ function load(file){
   assert.equal(pendingRsvpEvents([...pending,pending[0]]).length,2,"Duplicate rows do not create duplicate questions");
   assert.equal(pendingRsvpEvents(data.invitedWeddings,events[1].slug)[0].id,events[1].id,"The invitation just opened takes priority");
   const firstKey=rsvpPromptKey(guest.id,data.signInSession);
-  const again=await (await auth.GET()).json();assert.equal(rsvpPromptKey(guest.id,again.signInSession),firstKey,"Profile/session refresh is not a new sign-in prompt");
+  const again=await (await auth.GET(new NextRequest("https://example.test/api/auth/session"))).json();assert.equal(rsvpPromptKey(guest.id,again.signInSession),firstKey,"Profile/session refresh is not a new sign-in prompt");
   for(const [event,status] of [[events[0],"no"],[events[1],"maybe"]]){
    response=await invitation.POST(new NextRequest("https://memorica.example/api/invite/"+event.slug,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rsvpStatus:status})}),{params:{slug:event.slug}});
    assert.equal(response.status,200);
   }
-  data=await (await auth.GET()).json();assert.equal(pendingRsvpEvents(data.invitedWeddings).length,0,"Once all invitations are answered there is no automatic RSVP popup");
+  data=await (await auth.GET(new NextRequest("https://example.test/api/auth/session"))).json();assert.equal(pendingRsvpEvents(data.invitedWeddings).length,0,"Once all invitations are answered there is no automatic RSVP popup");
   assert.equal(pendingRsvpEvents(data.invitedWeddings,events[0].slug,true).length,1,"Even with no pending invitations, the explicit post-sign-in response must be confirmed");
   response=await invitation.POST(new NextRequest("https://memorica.example/api/invite/"+events[0].slug,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rsvpStatus:"yes",arrivalLater:true})}),{params:{slug:events[0].slug}});
   assert.equal(response.status,200,"Previously answered RSVP can still be changed from the event");
-  data=await (await auth.GET()).json();assert.equal(pendingRsvpEvents(data.invitedWeddings).length,0);
+  data=await (await auth.GET(new NextRequest("https://example.test/api/auth/session"))).json();assert.equal(pendingRsvpEvents(data.invitedWeddings).length,0);
   assert.equal(data.invitedWeddings.find(event=>event.id===events[0].id).canAccessSocial,false,"A new Yes must still wait for host approval");
   const nextSession=await createDatabaseSession(guest.id);cookieRaw=nextSession.rawToken;
-  data=await (await auth.GET()).json();assert.notEqual(rsvpPromptKey(guest.id,data.signInSession),firstKey,"A new sign-in has its own dismissal scope");
-  cookieRaw=null;assert.equal((await (await auth.GET()).json()).user,null);
+  data=await (await auth.GET(new NextRequest("https://example.test/api/auth/session"))).json();assert.notEqual(rsvpPromptKey(guest.id,data.signInSession),firstKey,"A new sign-in has its own dismissal scope");
+  cookieRaw=null;assert.equal((await (await auth.GET(new NextRequest("https://example.test/api/auth/session"))).json()).user,null);
   console.log("PASS: sign-in from anywhere identifies linked/verified-email invitations; multiple pending events, completed No/Maybe/Yes, ready-event filtering, organizer exclusions, stable login scopes, manual RSVP changes and credential privacy. No messages sent.");
  }finally{await prisma.$disconnect();await database.cleanup();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

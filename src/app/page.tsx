@@ -368,7 +368,7 @@ export default function HomePage() {
                 return (
                   <article
                     key={w.id}
-                    className={`celebration-card mood-${w.moodTheme || "emerald"}`}
+                    className={`celebration-card managed-event-card mood-${w.moodTheme || "emerald"}`}
                   >
                     <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-rose-700">
                       <Heart size={12} />
@@ -376,10 +376,10 @@ export default function HomePage() {
                         {w.eventType} ·{" "}
                         {w.myRole === "co_admin" ? "Co-Admin" : "Owner"}
                       </span>
-                      <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-amber-900">
+                      <span className="ml-auto rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-sm font-bold normal-case tracking-normal text-amber-900 sm:ml-0 sm:text-[10px]">
                         {formatCountdownLabel(w.date, w.endDate)}
                       </span>
-                      <span className="ml-auto rounded-full bg-rose-50 px-2.5 py-0.5">
+                      <span className="ml-auto hidden rounded-full bg-rose-50 px-2.5 py-0.5 sm:inline">
                         {remainingSetup.length
                           ? "Setup in progress"
                           : group.id === "past"
@@ -387,7 +387,7 @@ export default function HomePage() {
                           : "Ready to celebrate"}
                       </span>
                     </div>
-                    <h3 className="font-serif text-2xl sm:text-3xl mt-3">
+                    <h3 className="font-serif mt-2 text-xl sm:mt-3 sm:text-3xl">
                       {w.coupleNames || w.eventTitle}
                     </h3>
                     {w.coupleNames && (
@@ -395,7 +395,7 @@ export default function HomePage() {
                         {w.eventTitle}
                       </p>
                     )}
-                    <div className="mt-4 space-y-2 text-sm text-stone-600">
+                    <div className="mt-4 hidden space-y-2 text-sm text-stone-600 sm:block">
                       <p className="flex items-start gap-2">
                         <Calendar
                           size={16}
@@ -411,26 +411,26 @@ export default function HomePage() {
                         {w.venue}
                       </p>
                     </div>
-                    <div className="mt-4 border-t border-rose-100 pt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600">
-                      <span className="font-semibold text-stone-800">
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600 sm:mt-4 sm:border-t sm:border-rose-100 sm:pt-3">
+                      <span className="hidden font-semibold text-stone-800 sm:inline">
                         {w.stats.totalGuests} guests
                       </span>
-                      <span className="text-emerald-700">
+                      <span className="hidden text-emerald-700 sm:inline">
                         {invitedCount} invited
                       </span>
                       {remainingGuests > 0 && (
-                        <span className="font-semibold text-amber-800">
+                        <span className="hidden font-semibold text-amber-800 sm:inline">
                           {remainingGuests} remaining
                         </span>
                       )}
-                      <span>{w.stats.yesCount} attending</span>
+                      <span className="font-semibold text-emerald-900">{w.stats.yesCount} coming</span>
                       {w.stats.conflictCount > 0 && (
-                        <span className="text-amber-700 font-semibold">
+                        <span className="hidden text-amber-700 font-semibold sm:inline">
                           · {w.stats.conflictCount} conflicts
                         </span>
                       )}
                     </div>
-                    <div className="mt-4 flex flex-wrap gap-2.5">
+                    <div className="mt-2 flex flex-wrap gap-2.5 sm:mt-4">
                       <Link
                         className="card-primary"
                         href={`/host/weddings/${w.id}`}

@@ -31,7 +31,6 @@ export type HostTab =
   | "analytics";
 
 const MORE_TABS: HostTab[] = [
-  "setup",
   "team",
   "overview",
   "analytics",
@@ -65,7 +64,8 @@ export default function MobileEventNav({
           [
             { id: "feed", label: "Feed", icon: MessagesSquare, needsReady: false },
             { id: "guests", label: "Guests", icon: Users, needsReady: true },
-            { id: "share", label: "Cards", icon: Share2, needsReady: false },
+            { id: "share", label: "Invites", icon: Share2, needsReady: false },
+            { id: "setup", label: "Setup", icon: ClipboardList, needsReady: false },
           ] as const
         ).map(({ id, label, icon: Icon, needsReady }) => (
           <button
@@ -122,10 +122,6 @@ export default function MobileEventNav({
             <X size={18} />
           </button>
         </div>
-        <button type="button" onClick={() => select("setup")} className="more-option">
-          <ClipboardList size={20} />
-          Setup
-        </button>
         <button type="button" onClick={() => select("team")} className="more-option">
           <ShieldCheck size={20} />
           Co-admin access

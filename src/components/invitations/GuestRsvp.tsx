@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
+import { arrivalDateBounds } from "@/lib/arrival-date";
 import DateInput from "@/components/DateInput";
 import { useAuth } from "@/components/AuthProvider";
 import { validPhone } from "@/lib/contact-validation";
@@ -18,9 +19,10 @@ export interface RsvpGuest {
   accessStatus?: GuestAccessStatus; whatsappApprovalOptIn?: boolean; plannedArrival?: string | null; sharePlannedDates: boolean; claimedByOther?: boolean;
 }
 
-export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, canViewUpdates, canManage = false, onSaved, preview = false, confirmAfterSignIn = false, inPrompt = false }: {
+export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, canViewUpdates, canManage = false, onSaved, eventDate, eventEndDate, preview = false, confirmAfterSignIn = false, inPrompt = false }: {
   slug: string; invitationKey: string; inviteToken?: string; guest: RsvpGuest | null; revealed?: boolean;
   canViewUpdates: boolean; canManage?: boolean; onSaved: (response?: Response) => Promise<void>;
+  eventDate: string; eventEndDate?: string | null;
   preview?: boolean; confirmAfterSignIn?: boolean;
   inPrompt?: boolean;
 }) {
@@ -48,6 +50,8 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
   const [whatsappOptIn,setWhatsappOptIn] = useState(guest?.whatsappApprovalOptIn === true);
   const section = useRef<HTMLElement>(null);
   const guestToken = inviteToken || guest?.inviteToken;
+  const arrivalBounds = arrivalDateBounds(eventDate, eventEndDate);
+  const arrivalOutsideWindow = Boolean(arrival && arrivalBounds && (arrival < arrivalBounds.min || arrival > arrivalBounds.max));
   const profileComplete = Boolean(user?.name.trim() && validPhone(user.whatsappPhone || ""));
 
   useEffect(() => {
@@ -138,14 +142,15 @@ export default function GuestRsvp({ slug, invitationKey, inviteToken, guest, can
       <p className="text-sm text-stone-600">Choose Yes, No or Maybe to continue.</p>
       <div className="grid grid-cols-3 gap-2" role="group" aria-label="Your RSVP response">{(["yes", "no", "maybe"] as const).map(value => <button type="button" key={value} aria-pressed={response === value} onClick={() => void choose(value)} disabled={checkingSession || authLoading} className={`min-h-12 rounded-xl border px-3 text-base font-semibold ${response === value ? "border-emerald-800 bg-emerald-800 text-white" : "border-stone-300 bg-white text-stone-700"}`}>{value === "yes" ? "Yes" : value === "no" ? "No" : "Maybe"}</button>)}</div>
       {user && confirming && response === "yes" && <div className="space-y-3">
-        {!datesLater && <label className="block text-sm font-medium">Arrival date<DateInput type="date" required={dateRequired} value={arrival} onInput={e => setArrival(e.currentTarget.value)} onChange={e => setArrival(e.target.value)} className="mt-1 min-h-12 w-full rounded-xl border border-stone-300 bg-white p-3 text-base"/></label>}
+        {!datesLater && <label className="block text-sm font-medium">Arrival date<DateInput type="date" min={arrivalBounds?.min} max={arrivalBounds?.max} required={dateRequired} value={arrival} onInput={e => setArrival(e.currentTarget.value)} onChange={e => setArrival(e.target.value)} className="mt-1 min-h-12 w-full rounded-xl border border-stone-300 bg-white p-3 text-base"/></label>}
+        {!datesLater && <p className={arrivalOutsideWindow ? "text-xs text-red-800" : "text-xs text-stone-600"}>Choose a date in the 10 days before the final event day, or on the final day itself.</p>}
         <label className="flex min-h-11 items-center gap-3 text-sm text-stone-600"><input type="checkbox" checked={datesLater} onChange={e => setDatesLater(e.target.checked)} className="h-5 w-5 accent-emerald-700"/>I’ll confirm my arrival date later</label>
         {!datesLater && <label className="flex min-h-11 items-center gap-3 text-xs text-stone-600"><input type="checkbox" checked={shareDates} onChange={e => setShareDates(e.target.checked)} className="h-5 w-5 shrink-0 accent-emerald-700"/>Let other invited guests see my arrival date</label>}
       </div>}
       {user && confirming && <>
         {response === "yes" && <label className="flex items-start gap-3 text-xs text-stone-600"><input type="checkbox" checked={whatsappOptIn} onChange={e=>setWhatsappOptIn(e.target.checked)} className="mt-1 h-5 w-5 shrink-0 accent-emerald-700"/>I agree to receive my access approval and important updates about this event from Memorica on WhatsApp. (Optional)</label>}
         <div className="flex items-center justify-between gap-2 text-xs text-stone-500"><span className="min-w-0 break-words">Replying as {user.name}</span><button type="button" onClick={auth.editContactDetails} className="min-h-11 shrink-0 text-emerald-800 underline">Edit contact details</button></div>
-        <button disabled={!response || busy || authLoading || (dateRequired && !arrival)} className="min-h-12 w-full rounded-xl bg-emerald-800 px-4 font-semibold text-white disabled:opacity-40">{busy ? "Saving…" : "Confirm RSVP"}</button>
+        <button disabled={!response || busy || authLoading || (dateRequired && (!arrival || arrivalOutsideWindow))} className="min-h-12 w-full rounded-xl bg-emerald-800 px-4 font-semibold text-white disabled:opacity-40">{busy ? "Saving…" : "Confirm RSVP"}</button>
       </>}
       {!user && <p role="status" className="text-xs text-stone-500">{checkingSession || authLoading ? "Checking your sign-in…" : "Choose a response to continue. If needed, you’ll be asked to sign in."}</p>}
       {user && !confirming && guest?.rsvpStatus === "yes" && <p className="rounded-xl bg-white p-3 text-sm text-emerald-900">{guestAccessLabel(guest.accessStatus,guest.rsvpStatus)}</p>}

@@ -42,6 +42,11 @@ function load(file){
     assert.equal((await post({rsvpStatus:"yes",plannedArrival:"2027-02-30",plannedDeparture:"2027-03-01"})).status,400);
     assert.equal((await post({rsvpStatus:"yes",arrivalLater:true})).status,200,"Arrival can explicitly be confirmed later");
     assert.equal((await post({rsvpStatus:"garbage"})).status,400);
+    for (const plannedArrival of ["2027-02-04", "2027-02-16"]) {
+      const outside = await post({ rsvpStatus: "yes", plannedArrival });
+      assert.equal(outside.status, 400);
+      assert.equal((await outside.json()).code, "arrival_out_of_range");
+    }
     const yes=await post({rsvpStatus:"yes",name:"Forged name",email:other.email,phone:"+919999999999",partySize:20,plannedArrival:"2027-02-14",plannedDeparture:"2027-02-16",sharePlannedDates:true});
     assert.equal(yes.status,200); const response=(await yes.json()).guest;
     assert.equal(response.name,"Confirmed Guest"); assert.equal(response.email,user.email); assert.equal(response.phone,"+919876543210");

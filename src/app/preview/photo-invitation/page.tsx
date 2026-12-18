@@ -19,6 +19,6 @@ export default function PhotoInvitationPreviewPage() {
   }, []);
   if (!event) return <p className="p-8 text-center text-sm text-stone-600">Open the guest preview from your event’s invitation editor or sending screen.</p>;
   return <WeddingEnvelope enabled={event.eventType === "Wedding"} brideName={event.setup.brideName || "Bride"} groomName={event.setup.groomName || "Groom"}>
-    <InvitationContents event={event} topContent={<GuestSignInBanner preview canViewUpdates={false}/>}><GuestRsvp preview slug="preview" invitationKey={event.selectedInvitationKey || "overall"} guest={null} revealed canViewUpdates={false} onSaved={async () => undefined}/></InvitationContents>
+    <InvitationContents event={event} topContent={<GuestSignInBanner preview canViewUpdates={false}/>}><GuestRsvp eventDate={event.date} eventEndDate={event.endDate} preview slug="preview" invitationKey={event.selectedInvitationKey || "overall"} guest={null} revealed canViewUpdates={false} onSaved={async () => undefined}/></InvitationContents>
   </WeddingEnvelope>;
 }

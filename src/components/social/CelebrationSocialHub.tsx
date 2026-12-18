@@ -10,6 +10,7 @@ import {
   Clock3,
   Ellipsis,
   ImagePlus,
+  Info,
   Video,
   Lock,
   MapPin,
@@ -119,6 +120,34 @@ export default function CelebrationSocialHub({
   const [postSubEventId, setPostSubEventId] = useState("");
   const [notifyWhatsApp, setNotifyWhatsApp] = useState(true);
   const [eventInformationUpdate, setEventInformationUpdate] = useState(false);
+  const draftKey = user?.id && wedding?.id ? `memorica:feed-draft:${user.id}:${wedding.id}` : null;
+  const [loadedDraftKey, setLoadedDraftKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!draftKey) return;
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(draftKey) || "null");
+      setPostContent(typeof draft?.text === "string" ? draft.text : "");
+      setComposerMode(draft?.mode === "announcement" ? "announcement" : "post");
+      setPostSubEventId(typeof draft?.ceremony === "string" ? draft.ceremony : "");
+      setAttachment(typeof draft?.attachment?.id === "string" && typeof draft.attachment.mime === "string" ? draft.attachment : null);
+      setNotifyWhatsApp(draft?.notifyWhatsApp !== false);
+      setEventInformationUpdate(draft?.eventInformationUpdate === true);
+    } catch { /* Browser storage may be unavailable. */ }
+    setLoadedDraftKey(draftKey);
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (!draftKey || loadedDraftKey !== draftKey) return;
+    try {
+      if (!postContent && !attachment) sessionStorage.removeItem(draftKey);
+      else sessionStorage.setItem(draftKey, JSON.stringify({
+        text: postContent, mode: composerMode, ceremony: postSubEventId, attachment,
+        notifyWhatsApp, eventInformationUpdate,
+      }));
+    } catch { /* The current draft stays available in the composer. */ }
+  }, [draftKey, loadedDraftKey, postContent, composerMode, postSubEventId, attachment, notifyWhatsApp, eventInformationUpdate]);
+
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [moderatingId, setModeratingId] = useState<string | null>(null);
@@ -281,6 +310,7 @@ export default function CelebrationSocialHub({
           error?: string;
         };
         if (!res.ok) throw new Error(data.error || "Could not publish announcement.");
+        if (draftKey) { try { sessionStorage.removeItem(draftKey); } catch { /* Storage may be unavailable. */ } }
         setPostContent("");
         setAttachment(null);
         setNotifyWhatsApp(true);
@@ -312,6 +342,7 @@ export default function CelebrationSocialHub({
         const data = (await res.json().catch(() => ({}))) as HubData & { error?: string };
         if (!res.ok) throw new Error(data.error || "Could not share moment.");
         applyHubData(data);
+        if (draftKey) { try { sessionStorage.removeItem(draftKey); } catch { /* Storage may be unavailable. */ } }
         setPostContent("");
         setAttachment(null);
         setNotifyWhatsApp(true);
@@ -818,35 +849,25 @@ export default function CelebrationSocialHub({
 
         {canManage && (
           <div className="space-y-2 rounded-xl bg-stone-50 border border-stone-200 p-3">
-            <label className="flex items-start gap-2 text-xs font-semibold text-stone-800">
-              <input
-                type="checkbox"
-                checked={notifyWhatsApp}
-                onChange={(e) => setNotifyWhatsApp(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-emerald-700"
-              />
-              <span>
+            <div className="relative flex items-center gap-1">
+              <label className="flex min-h-11 items-center gap-2 text-xs font-semibold text-stone-800">
+                <input type="checkbox" checked={notifyWhatsApp} onChange={event => setNotifyWhatsApp(event.target.checked)} className="h-4 w-4 accent-emerald-700" />
                 Notify guests on WhatsApp
-                <span className="block font-normal text-stone-500">
-                  {eligibleNotificationCount > 0
-                    ? `${eligibleNotificationCount} approved guest${eligibleNotificationCount === 1 ? "" : "s"} with RSVP Yes, a valid WhatsApp number and update opt-in. ${selectedDeliveryEnabled ? "Notifications are queued after publishing." : "Notifications are saved; WhatsApp delivery is waiting for setup."}`
-                    : "No guests currently meet the WhatsApp notification rules (RSVP Yes, approved Wedding Circle access, valid WhatsApp number and explicit update opt-in)."}
-                </span>
-              </span>
-            </label>
-            {notifyWhatsApp && !isAnnouncementComposer && (
-              <label className="flex min-h-11 items-start gap-2 text-xs font-semibold text-stone-800">
-                <input
-                  type="checkbox"
-                  checked={eventInformationUpdate}
-                  onChange={event => setEventInformationUpdate(event.target.checked)}
-                  className="mt-0.5 h-4 w-4 accent-emerald-700"
-                />
-                <span>
-                  This updates wedding information for confirmed guests
-                  <span className="block font-normal text-stone-500">Use for changes to event details, such as timing, venue, dress code, or travel.</span>
-                </span>
               </label>
+              <ComposerHelp label="WhatsApp notification details">
+                {eligibleNotificationCount > 0
+                  ? `${eligibleNotificationCount} approved guest${eligibleNotificationCount === 1 ? "" : "s"} with RSVP Yes, a valid WhatsApp number and update opt-in. ${selectedDeliveryEnabled ? "Notifications are queued after publishing." : "WhatsApp delivery is waiting for setup."}`
+                  : "No guests currently meet the WhatsApp rules. They need RSVP Yes, approved access, a valid WhatsApp number and update opt-in."}
+              </ComposerHelp>
+            </div>
+            {notifyWhatsApp && !isAnnouncementComposer && (
+              <div className="relative flex items-center gap-1">
+                <label className="flex min-h-11 items-center gap-2 text-xs font-semibold text-stone-800">
+                  <input type="checkbox" checked={eventInformationUpdate} onChange={event => setEventInformationUpdate(event.target.checked)} className="h-4 w-4 accent-emerald-700" />
+                  This updates wedding information for confirmed guests
+                </label>
+                <ComposerHelp label="Wedding information details">Use for changes to event details, such as timing, venue, dress code, or travel.</ComposerHelp>
+              </div>
             )}
             {notifyWhatsApp && usesEventInfoTemplate && !postContent.trim() && postMediaId && (
               <p className="text-xs text-stone-600">Add the event details to send this update on WhatsApp.</p>
@@ -1223,4 +1244,17 @@ function FeedAttachment({ id, mime, alt, className }: {
   return mime?.startsWith("video/")
     ? <video src={src} aria-label={alt} className={className} playsInline controls preload="metadata" />
     : <img src={src} alt={alt} className={className} />;
+}
+
+function ComposerHelp({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <details className="composer-help group shrink-0">
+      <summary aria-label={label} className="grid h-11 w-11 cursor-pointer list-none place-items-center rounded-full text-emerald-800">
+        <Info size={17} aria-hidden="true" />
+      </summary>
+      <div className="composer-help-panel rounded-xl border border-stone-200 bg-white p-3 text-xs leading-relaxed text-stone-700 shadow-lg">
+        {children}
+      </div>
+    </details>
+  );
 }

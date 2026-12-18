@@ -88,7 +88,7 @@ export default function PendingRsvpPrompt({ signInSession, suspended }: { signIn
     <div className="mt-4 rounded-xl bg-stone-50 p-3"><h3 className="break-words font-serif text-xl text-emerald-950">{event.eventTitle}</h3><p className="mt-1 text-xs text-stone-600">{formatWeddingDateRange(event.date, event.endDate)} · {event.venue}</p></div>
     {notice && <p className="mt-3 text-sm text-emerald-800">{notice}</p>}
     <p className="mt-3 text-sm text-stone-600">{event.myRsvpStatus === "pending" ? "Your RSVP has not been submitted yet." : `Currently saved: ${event.myRsvpStatus.toUpperCase()}. Your new choice is saved only after you confirm.`}</p>
-    <GuestRsvp key={event.id} inPrompt slug={event.slug} invitationKey={invitationKey} inviteToken={event.myInviteToken} guest={null} canViewUpdates={false} confirmAfterSignIn={returningFromEvent} onSaved={async response => {
+    <GuestRsvp eventDate={event.date} eventEndDate={event.endDate} key={event.id} inPrompt slug={event.slug} invitationKey={invitationKey} inviteToken={event.myInviteToken} guest={null} canViewUpdates={false} confirmAfterSignIn={returningFromEvent} onSaved={async response => {
       setNotice(`Your RSVP for ${event.eventTitle} was saved${response ? `: ${response.toUpperCase()}` : ""}.`);
       if (event.slug === requestedSlug) setCompletedRequest(requestKey);
     }}/>

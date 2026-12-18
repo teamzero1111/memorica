@@ -1,3 +1,4 @@
+import { arrivalDateBounds } from "./arrival-date";
 import { prisma } from "./prisma";
 import { submitGuestRsvp } from "./db";
 import { validPhone } from "./contact-validation";
@@ -34,8 +35,12 @@ export async function submitSignedInRsvp(userId: string | undefined, slug: strin
     }
   }
   if (body.whatsappOptIn !== undefined && typeof body.whatsappOptIn !== "boolean") throw new Error("Choose whether to receive event notifications.");
-  const event = await prisma.wedding.findFirst({ where: { OR: [{slug}, {id:slug}] }, select: { id: true } });
+  const event = await prisma.wedding.findFirst({ where: { OR: [{slug}, {id:slug}] }, select: { id: true, date: true, endDate: true } });
   if (!event) throw new Error("Wedding invitation not found.");
+  const bounds = arrivalDateBounds(event.date.toISOString(), event.endDate?.toISOString());
+  if (arrival && bounds && (arrival < bounds.min || arrival > bounds.max)) {
+    throw new GuestRsvpError("Choose an arrival date within the 10 days leading up to and including the last day of the event.", 400, "arrival_out_of_range");
+  }
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${event.id + ":" + user.id}, 0))::text`;
     return submitGuestRsvp({
