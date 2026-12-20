@@ -13,28 +13,36 @@ export function loadInvitationImage(source: string): Promise<HTMLImageElement> {
   return image.decode().then(() => image);
 }
 
-function loadTemplateArt(art: Artwork) {
-  return loadInvitationImage(`/invitation-templates/${FLORAL_WEDDING.id}/${FLORAL_WEDDING.artwork[art]}.webp`);
-}
+const FRAME_WIDTH = 450;
+const FRAME_HEIGHT = 800;
+const scriptFont = '"Snell Roundhand", "Brush Script MT", Georgia, serif';
+const bodyFont = "Georgia, serif";
 
 export async function loadFloralWeddingArtwork(photoUrl: string, rsvpUrl: string) {
-  const [garland, blessing, garden, haldi, varmala, couple, rsvp] = await Promise.all([
-    loadTemplateArt("garland"),
-    loadTemplateArt("blessing"),
-    loadTemplateArt("garden"),
-    loadTemplateArt("haldi"),
-    loadTemplateArt("varmala"),
+  const [plateEntries, photo, rsvp] = await Promise.all([
+    Promise.all(FLORAL_WEDDING.artwork.map(async (art) => [
+      art, await loadInvitationImage(`/invitation-templates/${FLORAL_WEDDING.id}/${art}.webp`),
+    ] as const)),
     loadInvitationImage(photoUrl),
     QRCode.toCanvas(rsvpUrl, { errorCorrectionLevel: "M", margin: 4, scale: 6 }),
   ]);
-  return { garland, blessing, garden, haldi, varmala, couple, rsvp };
+  const portrait = document.createElement("canvas");
+  portrait.width = 390;
+  portrait.height = 500;
+  const context = portrait.getContext("2d");
+  if (!context) throw new Error("Photo rendering is unavailable in this browser.");
+  cropToFrame(context, photo, 0, 0, portrait.width, portrait.height);
+  const mask = context.createRadialGradient(195, 265, 145, 195, 250, 255);
+  mask.addColorStop(0, "black");
+  mask.addColorStop(1, "transparent");
+  context.globalCompositeOperation = "destination-in";
+  context.fillStyle = mask;
+  context.fillRect(0, 0, portrait.width, portrait.height);
+  return { plates: Object.fromEntries(plateEntries) as Record<Artwork, HTMLImageElement>, portrait, rsvp };
 }
 
-const titleFont = "Georgia, serif";
-const bodyFont = "system-ui, sans-serif";
-
 function textLines(context: CanvasRenderingContext2D, value: string, y: number, maxSize: number, maxLines: number, font: string) {
-  const width = WIDTH - 106;
+  const width = FRAME_WIDTH - 66;
   let size = maxSize;
   let rows: string[] = [];
   do {
@@ -51,7 +59,7 @@ function textLines(context: CanvasRenderingContext2D, value: string, y: number, 
   } while (size >= 14);
   context.font = `${Math.max(14, size)}px ${font}`;
   if (rows.length > maxLines) rows.splice(maxLines - 1, rows.length, rows.slice(maxLines - 1).join(" "));
-  rows.forEach((line, index) => context.fillText(line, WIDTH / 2, y + index * (Math.max(14, size) + 6), width));
+  rows.forEach((line, index) => context.fillText(line, FRAME_WIDTH / 2, y + index * (Math.max(14, size) + 6), width));
   return y + (rows.length - 1) * (Math.max(14, size) + 6);
 }
 
@@ -65,64 +73,85 @@ function cropToFrame(context: CanvasRenderingContext2D, image: HTMLImageElement,
 type ArtworkSet = Awaited<ReturnType<typeof loadFloralWeddingArtwork>>;
 
 export function drawFloralWeddingScene(context: CanvasRenderingContext2D, scene: InvitationScene, artwork: ArtworkSet, time = 0) {
-  context.fillStyle = PAPER;
+  context.fillStyle = "#fff7ea";
   context.fillRect(0, 0, WIDTH, HEIGHT);
-  context.drawImage(artwork.garland, 0, 0, WIDTH, 151);
-  context.strokeStyle = "#be8a51";
-  context.lineWidth = 1;
-  context.strokeRect(19.5, 19.5, WIDTH - 39, HEIGHT - 39);
-  context.strokeRect(25.5, 25.5, WIDTH - 51, HEIGHT - 51);
+  context.save();
+  context.translate((WIDTH - FRAME_WIDTH) / 2, (HEIGHT - FRAME_HEIGHT) / 2);
+  if (scene.art === "couple") {
+    context.fillStyle = PAPER;
+    context.fillRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
+  } else {
+    const plate = scene.art === "rsvp" ? "closing" : scene.art;
+    context.drawImage(artwork.plates[plate], 0, 0, FRAME_WIDTH, FRAME_HEIGHT);
+  }
+
   context.fillStyle = INK;
   context.textAlign = "center";
   context.textBaseline = "middle";
-  textLines(context, scene.kicker.toUpperCase(), 195, 19, 1, bodyFont);
-  const titleEnd = textLines(context, scene.heading, 258, 50, 3, titleFont);
-  if (scene.detail && scene.art !== "rsvp") textLines(context, scene.detail, titleEnd + 45, 24, 2, bodyFont);
-
   if (scene.art === "couple") {
-    const top = Math.max(372, titleEnd + 78);
-    const height = 848 - top;
-    context.save();
-    context.beginPath();
-    context.roundRect(76, top, 388, height, [190, 190, 18, 18]);
-    context.clip();
-    cropToFrame(context, artwork.couple, 76, top, 388, height);
-    context.restore();
-    context.beginPath();
-    context.roundRect(70, top - 6, 400, height + 12, [196, 196, 22, 22]);
-    context.lineWidth = 2;
-    context.stroke();
+    const firstEnd = textLines(context, scene.names[0], 94, 69, 2, scriptFont);
+    const ampersand = firstEnd + 44;
+    textLines(context, "&", ampersand, 25, 1, bodyFont);
+    const secondEnd = textLines(context, scene.names[1], ampersand + 47, 69, 2, scriptFont);
+    const top = Math.max(240, secondEnd + 32);
+    context.drawImage(artwork.portrait, 18, top, 414, 700 - top);
+    if (scene.detail) textLines(context, scene.detail, 730, 25, 2, bodyFont);
+  } else if (scene.art === "birthplaces") {
+    const first = scene.entries[0];
+    const second = scene.entries[1];
+    textLines(context, first.text, 92, 63, 2, scriptFont);
+    if (second) textLines(context, second.text, 685, 63, 2, scriptFont);
+  } else if (scene.art === "family") {
+    textLines(context, scene.heading, 143, 21, 1, bodyFont);
+    scene.entries.forEach(({ label, text }, index) => {
+      const end = textLines(context, label, 204 + index * 200, 55, 1, scriptFont);
+      if (text) {
+        textLines(context, index === 0 ? "Son of" : "Daughter of", end + 46, 18, 1, bodyFont);
+        textLines(context, text, end + 75, 22, 2, bodyFont);
+      }
+    });
+    textLines(context, "weds", 351, 25, 1, scriptFont);
+    textLines(context, "Please join us in celebrating their wedding.", 590, 22, 2, bodyFont);
   } else if (scene.art === "rsvp") {
-    cropToFrame(context, artwork.garden, 28, 695, 484, 224);
-    const qrSize = Math.floor(234 / (artwork.rsvp.width / 6)) * (artwork.rsvp.width / 6);
+    const titleEnd = textLines(context, scene.heading, 117, 56, 2, scriptFont);
+    const addressEnd = scene.address ? textLines(context, scene.address, titleEnd + 36, 21, 3, bodyFont) : titleEnd;
+    const qrTop = Math.max(243, addressEnd + 25);
+    const qrGridSize = artwork.rsvp.width / 6;
+    const qrSize = Math.floor(168 / qrGridSize) * qrGridSize;
     context.imageSmoothingEnabled = false;
-    context.drawImage(artwork.rsvp, Math.floor((WIDTH - qrSize) / 2), 412, qrSize, qrSize);
+    context.drawImage(artwork.rsvp, Math.floor((FRAME_WIDTH - qrSize) / 2), qrTop, qrSize, qrSize);
     context.imageSmoothingEnabled = true;
-    textLines(context, scene.detail, 668, 25, 1, bodyFont);
-  } else {
-    const image = artwork[scene.art];
-    const top = Math.max(386, titleEnd + 78);
-    const height = Math.min(472, 903 - top);
-    if (scene.art === "blessing") {
-      const ratio = Math.min(470 / image.naturalWidth, height / image.naturalHeight);
-      const width = image.naturalWidth * ratio;
-      const fittedHeight = image.naturalHeight * ratio;
-      context.drawImage(image, (WIDTH - width) / 2, top + (height - fittedHeight) / 2, width, fittedHeight);
-    } else {
-      cropToFrame(context, image, 35, top, 470, height);
-    }
+    textLines(context, scene.detail, qrTop + qrSize + 23, 19, 1, bodyFont);
+    textLines(context, scene.names, qrTop + qrSize + 57, 36, 1, scriptFont);
+    if (scene.hashtag) textLines(context, scene.hashtag, qrTop + qrSize + 89, 17, 1, bodyFont);
+  } else if (scene.art !== "opening") {
+    const titleEnd = textLines(context, scene.heading, 184, 69, 2, scriptFont);
+    textLines(context, scene.detail, titleEnd + 42, 22, 1, bodyFont);
   }
 
-  if (scene.petals) {
+  if (scene.petals || scene.art === "opening") {
     for (let index = 0; index < 14; index++) {
-      const left = index % 2 === 0;
-      const x = (left ? 47 : 493) + 12 * Math.sin(index + time * 1.7);
-      const y = 285 + (index * 173 + time * 64) % 610;
+      const x = (index % 2 ? 417 : 32) + 12 * Math.sin(index + time * 1.7);
+      const y = 140 + (index * 173 + time * 64) % 600;
       context.fillStyle = index % 3 === 0 ? "#edac61" : "#d8797a";
       context.beginPath();
-      context.ellipse(x, y, 5, 2.5, index + time, 0, Math.PI * 2);
+      context.ellipse(x, y, 4, 2, index + time, 0, Math.PI * 2);
       context.fill();
     }
+  }
+  context.restore();
+
+  context.strokeStyle = "#b88637";
+  context.lineWidth = 1;
+  context.strokeRect(14.5, 15.5, WIDTH - 29, HEIGHT - 31);
+  context.strokeStyle = "#c59a58";
+  context.strokeRect(18.5, 19.5, WIDTH - 37, HEIGHT - 39);
+  for (const [x, y, sx, sy] of [[21, 22, 1, 1], [519, 22, -1, 1], [21, 938, 1, -1], [519, 938, -1, -1]]) {
+    context.save();
+    context.translate(x, y);
+    context.scale(sx, sy);
+    context.drawImage(artwork.plates.corner, 0, 0, 60, 52);
+    context.restore();
   }
 }
 
