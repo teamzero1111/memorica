@@ -416,7 +416,8 @@ export default function EventSetupForm({
 
   function handleLibraryChange(
     nextItems: InvitationLibraryItemDTO[],
-    nextCleared: string[] = clearedTargets
+    nextCleared: string[] = clearedTargets,
+    useUploadedDesign = false
   ) {
     setLibraryItems(nextItems);
     setClearedTargets(nextCleared);
@@ -428,7 +429,10 @@ export default function EventSetupForm({
           nextItems[0]?.linkKey ||
           "overall"
     );
-    setSetup((prev) => applyLibraryToSetup(prev, nextItems));
+    setSetup((prev) => applyLibraryToSetup(
+      useUploadedDesign ? { ...prev, invitationDesign: "uploaded" } : prev,
+      nextItems
+    ));
   }
 
   function changeSub(id: string, update: Partial<SubEvent>) {
@@ -598,7 +602,7 @@ export default function EventSetupForm({
       {isWedding && (
         <fieldset disabled={busy || uploading || libraryLoading || !libraryItems} className="grid gap-3 sm:grid-cols-2">
           <legend className="mb-3 text-sm font-semibold">
-            How would you like to create your invitation?
+            Default invitation format
           </legend>
           <label className={`flex cursor-pointer gap-3 rounded-2xl border p-4 ${setup.invitationDesign === "photo-envelope" ? "border-emerald-600 bg-emerald-50" : "border-stone-200"}`}>
             <input
@@ -608,7 +612,7 @@ export default function EventSetupForm({
               onChange={() => setSetup((prev) => ({ ...prev, invitationDesign: "photo-envelope" }))}
             />
             <span>
-              <strong className="block text-sm">Create from photos</strong>
+              <strong className="block text-sm">Photo envelope</strong>
               <small className="block pt-1 text-stone-500">Royal envelope · event details filled in for you</small>
             </span>
           </label>
@@ -620,8 +624,8 @@ export default function EventSetupForm({
               onChange={() => setSetup((prev) => ({ ...prev, invitationDesign: "uploaded" }))}
             />
             <span>
-              <strong className="block text-sm">Upload image, PDF or video</strong>
-              <small className="block pt-1 text-stone-500">Use an invitation you already have</small>
+              <strong className="block text-sm">Invitation card</strong>
+              <small className="block pt-1 text-stone-500">Use a generated or uploaded card from the library</small>
             </span>
           </label>
         </fieldset>

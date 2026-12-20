@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useId, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Check,
   Copy,
+  Download,
   Eye,
   FileText,
   Film,
@@ -11,6 +13,7 @@ import {
   Pencil,
   Loader2,
   Plus,
+  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -19,6 +22,10 @@ import { INVITATION_FILE_ACCEPT, isInvitationVideoFile, MAX_INVITATION_VIDEO_BYT
 import type { EventMedia, EventSetup } from "@/lib/event-setup";
 import type { InvitationLibraryItemDTO, WeddingDTO } from "@/lib/types";
 import { encodeUserHintHeader } from "@/lib/types";
+
+const InvitationTemplateComposer = dynamic(() => import("./InvitationTemplateComposer"), {
+  loading: () => <p role="status" className="py-3 text-sm text-stone-600">Loading invitation template…</p>,
+});
 
 function HelpTip({ label, children }: { label: string; children: React.ReactNode }) {
   const id = useId();
@@ -73,7 +80,7 @@ export default function InvitationLibraryEditor({
   setup: EventSetup;
   items: InvitationLibraryItemDTO[];
   clearedTargets: string[];
-  onChange: (items: InvitationLibraryItemDTO[], clearedTargets?: string[]) => void;
+  onChange: (items: InvitationLibraryItemDTO[], clearedTargets?: string[], useUploadedDesign?: boolean) => void;
   busy: boolean;
   onNotice: (text: string, error?: boolean) => void;
   onPreview: (key: string) => void;
@@ -83,6 +90,7 @@ export default function InvitationLibraryEditor({
   const { user } = useAuth();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [creatingFromTemplate, setCreatingFromTemplate] = useState(false);
   const [newName, setNewName] = useState("");
   const [newTarget, setNewTarget] = useState<string>("overall");
   const [newFile, setNewFile] = useState<File | null>(null);
@@ -101,7 +109,7 @@ export default function InvitationLibraryEditor({
     return sub?.name?.trim() || "Ceremony";
   }
 
-  async function uploadFile(file: File): Promise<EventMedia> {
+  async function uploadFile(file: File, signal?: AbortSignal): Promise<EventMedia> {
     if (isInvitationVideoFile(file)) {
       if (!/\.(mp4|webm)$/i.test(file.name) && !["video/mp4", "video/webm"].includes(file.type)) {
         throw new Error("Choose MP4 or WebM. Export MOV/iPhone videos as MP4 with H.264 video and AAC audio.");
@@ -119,6 +127,7 @@ export default function InvitationLibraryEditor({
       credentials: "same-origin",
       headers: { ...encodeUserHintHeader(user) },
       body: form,
+      signal,
     });
     const data = (await response.json().catch(() => ({}))) as { asset?: EventMedia; error?: string };
     if (!response.ok || !data.asset) {
@@ -145,6 +154,42 @@ export default function InvitationLibraryEditor({
     return crypto.randomUUID();
   }
 
+  function addDraftEntry(asset: EventMedia, target: string, name: string, id: string, generated = false) {
+    const defaultExists = items.some((item) => item.target === target && item.isDefault);
+    const sub = setup.subEvents.find((item) => item.id === target);
+    const shouldDefault = !defaultExists && (
+      target === "overall" || !sub || !sub.useOverallInvitation
+    );
+    const linkKey = !generated && shouldDefault && target === "overall" ? newLinkKey(target) : id;
+    const item: InvitationLibraryItemDTO = {
+      id,
+      linkKey,
+      name: labelForNew(name, target),
+      asset,
+      target,
+      isDefault: shouldDefault,
+      publicTitle: target === "overall" ? wedding.eventTitle : targetLabel(target),
+    };
+    const nextCleared = clearedTargets.filter((entry) => target !== entry || shouldDefault);
+    const useUploadedDesign = generated && target === "overall" && photoMode && setup.photos.length === 0;
+    onChange([...items, item], nextCleared, useUploadedDesign);
+  }
+
+  async function addGeneratedInvitation(file: File, id: string, target: string, signal: AbortSignal) {
+    setUploadingId(id);
+    onUploadingChange(true);
+    try {
+      const asset = await uploadFile(file, signal);
+      signal.throwIfAborted();
+      addDraftEntry(asset, target, "", id, true);
+      setCreatingFromTemplate(false);
+      onNotice("Invitation added to this draft. Save invitation changes to activate its RSVP link.");
+    } finally {
+      setUploadingId(null);
+      onUploadingChange(false);
+    }
+  }
+
   async function addInvitation() {
     if (disabled) return;
     setError("");
@@ -165,28 +210,7 @@ export default function InvitationLibraryEditor({
     onNotice("Uploading invitation…");
     try {
       const asset = await uploadFile(newFile);
-      const target = newTarget;
-      const targetItems = items.filter((item) => item.target === target);
-      const sub = target === "overall" ? null : setup.subEvents.find((item) => item.id === target);
-      const defaultExists = targetItems.some((item) => item.isDefault);
-      const shouldDefault =
-        target === "overall"
-          ? !defaultExists
-          : !defaultExists && (!sub || !sub.useOverallInvitation);
-      const id = crypto.randomUUID();
-      const linkKey = shouldDefault && target === "overall" ? newLinkKey(target) : id;
-      const item: InvitationLibraryItemDTO = {
-        id,
-        linkKey,
-        name: labelForNew(newName, target),
-        asset,
-        target,
-        isDefault: shouldDefault,
-        publicTitle: target === "overall" ? wedding.eventTitle : targetLabel(target),
-      };
-      const next = [...items, item];
-      const nextCleared = clearedTargets.filter((t) => target !== t || shouldDefault);
-      onChange(next, nextCleared);
+      addDraftEntry(asset, newTarget, newName, crypto.randomUUID());
       setNewName("");
       setNewFile(null);
       setNewTarget("overall");
@@ -324,24 +348,45 @@ export default function InvitationLibraryEditor({
               Internal names are only visible to event organizers. Guests see the public event or ceremony name and the invitation file. Each invitation keeps a stable link even when you replace its file. The photo envelope uses the first couple photo as its cover; add other files for additional cards. Images and PDFs: up to 20 MB. MP4 or WebM: up to 4 MB.
             </HelpTip>
           </div>
-          <p className="text-xs text-stone-500">Add, rename or replace invitation files for the overall event or a ceremony.</p>
+          <p className="text-xs text-stone-500">Create an invitation or upload your own for the full wedding or a ceremony.</p>
         </div>
-        <button
-          type="button"
-          disabled={disabled || adding || items.length >= 50}
-          onClick={() => {
-            setAdding(true);
-            setError("");
-            const firstCeremony = setup.subEvents[0]?.id;
-            setNewTarget(isWedding && !items.some((item) => item.target === "overall") ? "overall" : firstCeremony || "overall");
-          }}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
-        >
-          <Plus className="h-4 w-4" /> Add invitation
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {isWedding && (
+            <button
+              type="button"
+              disabled={disabled || adding || creatingFromTemplate || items.length >= 50}
+              onClick={() => setCreatingFromTemplate(true)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
+            >
+              <Sparkles size={16} /> Create from template
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={disabled || adding || creatingFromTemplate || items.length >= 50}
+            onClick={() => {
+              setAdding(true);
+              setError("");
+              const firstCeremony = setup.subEvents[0]?.id;
+              setNewTarget(isWedding && !items.some((item) => item.target === "overall") ? "overall" : firstCeremony || "overall");
+            }}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-4 py-2 text-sm font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
+          >
+            <Plus className="h-4 w-4" /> Upload invitation
+          </button>
+        </div>
       </div>
 
-
+      {creatingFromTemplate && (
+        <InvitationTemplateComposer
+          wedding={wedding}
+          setup={setup}
+          disabled={disabled}
+          onAdd={addGeneratedInvitation}
+          onRenderingChange={onUploadingChange}
+          onClose={() => setCreatingFromTemplate(false)}
+        />
+      )}
 
       {adding && (
         <div className="rounded-2xl border border-emerald-300 bg-emerald-50/40 p-3 sm:p-4 space-y-3">
@@ -421,7 +466,7 @@ export default function InvitationLibraryEditor({
 
       {items.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-xs text-stone-600">
-          No invitations yet. Add an image, PDF or video for the overall event.
+          No invitations yet.
         </p>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
@@ -447,6 +492,7 @@ export default function InvitationLibraryEditor({
                     }}>
                       <button type="button" disabled={disabled} onClick={() => onPreview(entry.linkKey)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-emerald-50 disabled:opacity-40"><Eye size={16}/>Preview</button>
                       <button type="button" disabled={disabled || draftDirty} title={draftDirty ? "Save changes before copying the guest link" : "Copy guest invitation link"} onClick={() => void copyLink(entry)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-emerald-50 disabled:opacity-40">{copiedId === entry.id ? <Check size={16}/> : <Copy size={16}/>}Copy link</button>
+                      <a href={`/api/media/${entry.asset.id}`} download={entry.asset.name} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-emerald-50"><Download size={16}/>Download</a>
                       <button type="button" disabled={disabled} onClick={() => setEditingId(editingId === entry.id ? null : entry.id)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-emerald-50 disabled:opacity-40"><Pencil size={16}/>Edit details</button>
                       {!entry.locked && <>
                         {!entry.isDefault && <button type="button" disabled={disabled || (photoMode && entry.target === "overall")} onClick={() => makeDefault(entry)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-emerald-50 disabled:opacity-40"><Check size={16}/>Make default</button>}
