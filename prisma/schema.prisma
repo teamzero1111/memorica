@@ -107,6 +107,9 @@ model Guest {
   whatsappInvitations WhatsAppInvitation[]
   whatsappUpdateNotifications WhatsAppUpdateNotification[]
   invitationKey            String    @default("overall")
+  rsvpInvitationCardId     String?
+  invitationGroupId        String?
+  invitationGroup          InvitationCard? @relation(fields: [invitationGroupId], references: [id], onDelete: NoAction)
   id                       String    @id @default(cuid())
   weddingId                String
   wedding                  Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
@@ -152,6 +155,7 @@ model Guest {
   @@index([linkedUserId])
   @@index([weddingId, addedByUserId])
   @@index([weddingId, accessStatus, rsvpStatus])
+  @@index([weddingId, invitationGroupId])
 }
 
 model GuestApprovalNotification {
@@ -187,6 +191,8 @@ model EventUpdate {
   isPinned          Boolean  @default(false)
   publicationStatus String   @default("published")    // "published" | "archived"
   subEventId        String?
+  invitationGroupId String?
+  invitationGroup   InvitationCard? @relation(fields: [invitationGroupId], references: [id], onDelete: NoAction)
   feedPosts         SocialPost[]
   whatsappNotifications WhatsAppUpdateNotification[]
   createdAt         DateTime @default(now())
@@ -233,6 +239,7 @@ model EventAsset {
   mime            String
   scope           String           @default("setup") // "setup" | "social" | "photo" | "receipt"
   storageUrl      String?
+  socialUploaderId String?
   data            Bytes
   invitationCards InvitationCard[]
   @@index([weddingId])
@@ -250,6 +257,10 @@ model InvitationCard {
   linkKey   String
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
+
+  groupGuests Guest[]
+  groupPosts SocialPost[]
+  groupUpdates EventUpdate[]
 
   @@unique([weddingId, linkKey])
   @@index([weddingId, target])
@@ -426,6 +437,8 @@ model SocialPost {
   isPinned     Boolean          @default(false)
   status       String           @default("approved") // "pending" | "approved" | "rejected"
   subEventId   String?
+  invitationGroupId String?
+  invitationGroup InvitationCard? @relation(fields: [invitationGroupId], references: [id], onDelete: NoAction)
   sourceUpdateId String?
   sourceUpdate EventUpdate?     @relation(fields: [sourceUpdateId], references: [id], onDelete: SetNull)
   createdAt    DateTime         @default(now())
@@ -436,6 +449,8 @@ model SocialPost {
   notificationIntents WhatsAppUpdateNotification[]
 
   @@index([weddingId, space, createdAt])
+  @@index([weddingId, invitationGroupId])
+  @@index([mediaAssetId])
   @@index([weddingId, status, createdAt])
 }
 

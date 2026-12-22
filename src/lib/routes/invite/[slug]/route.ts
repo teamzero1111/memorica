@@ -1,3 +1,4 @@
+import { invitationAudience } from "@/lib/invitation-groups";
 import { missingEventDetails } from "@/lib/event-setup";
 import { resolveInvitationChoiceForEvent } from "@/lib/invitations";
 import { NextRequest, NextResponse } from "next/server";
@@ -90,6 +91,7 @@ export async function GET(
     where: {
       weddingId: wedding.id,
       publicationStatus: "published",
+      ...(!access.canManage ? { OR: invitationAudience(access.invitationGroupId ?? null) } : {}),
     },
   }) : 0;
 

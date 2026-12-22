@@ -18,11 +18,12 @@ export async function getGuestRoster(eventId:string,actorId:string) {
     const approval=request?.notification;
     const invitation=g.whatsappInvitations[0];
     return {id:g.id,name:g.linkedUser?.name || g.name,email:g.linkedUser?.email || g.email,phone:g.phone,rsvpStatus:g.rsvpStatus,accessStatus:g.accessStatus,
+      invitationGroupId:g.invitationGroupId,rsvpInvitationCardId:request?.rsvpInvitationCardId ?? null,rsvpInvitationName:request?.rsvpInvitationName ?? null,
       linked:Boolean(g.linkedUserId),canReview:Boolean(request),phoneConflict:request?.phoneConflict || false,arrival:g.plannedArrival?.toISOString() || null,
       organizerId:g.addedByUserId,organizerName:g.addedBy?.name || (g.linkedUserId ? "Joined via invitation link" : "Added earlier"),
       message:approval?{kind:"approval" as const,...approval}:invitation?{kind:"invitation" as const,...invitation}:null,
       notificationNeedsPreparation:request?.notificationNeedsPreparation || false};
   });
-  return {guests:rows,notificationsConfigured:approvals.notificationsConfigured,pendingCount:approvals.pendingCount};
+  return {guests:rows,groups:approvals.groups,notificationsConfigured:approvals.notificationsConfigured,pendingCount:approvals.pendingCount};
 }
 export type GuestRosterData=Awaited<ReturnType<typeof getGuestRoster>>;

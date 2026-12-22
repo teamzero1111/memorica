@@ -25,10 +25,10 @@ export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
       const retry=await retryGuestApprovalNotification({eventId:params.id,actorId:user.id,guestId:body.guestId});
       return NextResponse.json({...await listGuestApprovals(params.id,user.id),retry},{headers});
     }
-    await reviewGuestApprovals({eventId:params.id,actorId:user.id,guestIds:body.guestIds,decision:body.decision});
+    await reviewGuestApprovals({eventId:params.id,actorId:user.id,guestIds:body.guestIds,decision:body.decision,groupsByGuest:body.groupsByGuest});
     // Bound the interactive send work; the private worker drains the durable
     // queue for larger batches. Provider failures never undo the access decision.
-    try {await runApprovalNotifications(fetch,(body.guestIds as string[]).slice(0,2));}catch{/* Recovery worker handles queued items. */}
+    try {if(body.decision!=="assign_group")await runApprovalNotifications(fetch,(body.guestIds as string[]).slice(0,2));}catch{/* Recovery worker handles queued items. */}
     return NextResponse.json(await listGuestApprovals(params.id,user.id),{headers});
   }catch(error){return failure(error);}
 }

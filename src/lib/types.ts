@@ -227,6 +227,8 @@ export interface SocialCommentDTO {
 }
 
 export interface SocialPostDTO {
+  invitationGroupId?: string | null;
+  invitationGroupName?: string | null;
   notificationDelivery?: import("./notification-status").PostDeliverySummary;
   id: string;
   weddingId: string;

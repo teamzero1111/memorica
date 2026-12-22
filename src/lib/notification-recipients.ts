@@ -7,6 +7,7 @@ import { whatsappConfig } from "./whatsapp";
 
 export interface EligibleEventRecipient {
   guestId: string;
+  invitationGroupId: string | null;
   userId: string;
   name: string;
   phone: string;
@@ -38,7 +39,7 @@ export function canonicalRecipientPhone(input: {
 
 export async function getEligibleEventRecipients(
   weddingId: string,
-  options?: { guestId?: string }
+  options?: { guestId?: string; invitationGroupId?: string | null }
 ): Promise<EligibleEventRecipient[]> {
   const senderPhoneNumberId = whatsappConfig().phoneNumberId;
   const [guests, memberships, preferences] = await Promise.all([
@@ -55,6 +56,7 @@ export async function getEligibleEventRecipients(
         phone: true,
         linkedUserId: true,
         rsvpStatus: true,
+        invitationGroupId: true,
         accessStatus: true,
         whatsappConsentAt: true,
         whatsappConsentPhone: true,
@@ -91,6 +93,7 @@ export async function getEligibleEventRecipients(
 
   return guests.flatMap((guest) => {
     if (!guest.linkedUserId || !guest.linkedUser) return [];
+    if (options?.invitationGroupId && guest.invitationGroupId !== options.invitationGroupId) return [];
     if (options?.guestId && guest.id !== options.guestId) return [];
     const membership = membershipByUser.get(guest.linkedUserId);
     const canonical =
@@ -122,6 +125,7 @@ export async function getEligibleEventRecipients(
     return [
       {
         guestId: guest.id,
+        invitationGroupId: guest.invitationGroupId,
         userId: guest.linkedUserId,
         name: guest.name,
         phone: recipient,

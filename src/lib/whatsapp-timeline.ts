@@ -78,7 +78,7 @@ export async function runTimelineNotifications(transport: typeof fetch = fetch, 
       (post.wedding.endDate || post.wedding.date) < new Date(Date.now() - 24 * 60 * 60_000))) {
       await cancel("The event-detail template does not apply to this post."); return;
     }
-    const eligible = (await getEligibleEventRecipients(post.weddingId, { guestId: row.guestId }))[0];
+    const eligible = (await getEligibleEventRecipients(post.weddingId, { guestId: row.guestId, invitationGroupId: post.invitationGroupId }))[0];
     if (!eligible || eligible.phone !== row.recipient || eligible.consentAt.getTime() !== row.consentAt.getTime()) {
       await cancel("The guest no longer meets the WhatsApp notification rules."); return;
     }

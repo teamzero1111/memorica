@@ -1,3 +1,4 @@
+import { invitationAudience } from "@/lib/invitation-groups";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getAuthenticatedUserFromCookies,
@@ -81,6 +82,7 @@ export async function GET(
     where: {
       weddingId: wedding.id,
       publicationStatus: "published",
+      OR: invitationAudience(access.invitationGroupId ?? null),
     },
     include: { author: { select: { name: true } } },
     orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],

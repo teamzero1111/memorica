@@ -1,3 +1,4 @@
+import { lockGuestGroup } from "./invitation-groups";
 import { arrivalDateBounds } from "./arrival-date";
 import { prisma } from "./prisma";
 import { submitGuestRsvp } from "./db";
@@ -46,7 +47,7 @@ export async function submitSignedInRsvp(userId: string | undefined, slug: strin
     throw new GuestRsvpError("Choose an arrival date within the 10 days leading up to and including the last day of the event.", 400, "arrival_out_of_range");
   }
   return prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${event.id + ":" + user.id}, 0))::text`;
+    await lockGuestGroup(tx, event.id, user.id);
     return submitGuestRsvp({
     weddingSlugOrId: slug,
     inviteToken: body.inviteToken as string | undefined,

@@ -1,3 +1,4 @@
+import { claimSocialAttachment, resolvePostingGroup } from "./invitation-groups";
 import { contactValues } from "./contact-import";
 import { validPhone } from "./contact-validation";
 import { accountGuest, canViewCelebration } from "./guest-access";
@@ -513,6 +514,7 @@ export interface WeddingAccessResult {
   canAccessSocial: boolean;
   canViewUpdates: boolean;
   guestRecord?: GuestDTO;
+  invitationGroupId?: string | null;
 }
 
 function emptyAccess(wedding: WeddingDTO | null): WeddingAccessResult {
@@ -698,6 +700,7 @@ export async function getWeddingAccess(
       canAccessFamily: isCoAdmin || (isCloseFamily && celebrationAccess),
       canAccessSocial: celebrationAccess,
       canViewUpdates: celebrationAccess,
+      invitationGroupId: matchingGuest?.invitationGroupId ?? null,
       guestRecord: matchingGuest
         ? mapGuestToDTO({
             ...matchingGuest,
@@ -1028,6 +1031,14 @@ export async function updateWedding(
           dataToUpdate.coupleNames = [plan.setup.groomName, plan.setup.brideName].filter(Boolean).join(" & ");
         }
         if (plan.deleteIds.length) {
+          const inUse = await tx.invitationCard.findFirst({
+            where: {
+              weddingId, id: { in: plan.deleteIds },
+              OR: [{ groupGuests: { some: {} } }, { groupPosts: { some: {} } }, { groupUpdates: { some: {} } }],
+            },
+            select: { name: true },
+          });
+          if (inUse) throw new Error(`“${inUse.name}” is used by an invitation group. Keep the card or replace its file.`);
           await tx.invitationCard.deleteMany({ where: { weddingId, id: { in: plan.deleteIds } } });
         }
         for (const item of plan.upserts) {
@@ -1341,6 +1352,15 @@ export async function submitGuestRsvp(params: {
     throw new Error("Choose an available invitation.");
   }
 
+  const directKey = resolvedInvitation?.key;
+  const rsvpCard = directKey && directKey !== "overall" &&
+    !mapWeddingToDTO(wedding).setup.subEvents.some((event) => event.id === directKey)
+    ? await client.invitationCard.findFirst({
+        where: { weddingId: wedding.id, OR: [{ id: directKey }, { linkKey: directKey }] },
+        select: { id: true },
+      })
+    : null;
+
   const weddingGuests = await client.guest.findMany({
     where: { weddingId: wedding.id },
   });
@@ -1520,6 +1540,7 @@ export async function submitGuestRsvp(params: {
   // Attendance does not approve access. A withdrawn Yes stops the pending
   // request; a previous explicit decline/revocation remains in force.
   updatedGuest = await client.guest.update({ where: { id: updatedGuest.id }, data: {
+    ...(resolutionType !== "flagged_conflict" ? { rsvpInvitationCardId: rsvpCard?.id ?? null } : {}),
     accessRequestedAt: params.rsvpStatus === "yes" && updatedGuest.accessStatus === "pending" ? updatedGuest.accessRequestedAt || now : null,
     ...(params.whatsappOptIn !== undefined ? { whatsappConsentAt: params.whatsappOptIn ? now : null, whatsappConsentPhone: params.whatsappOptIn ? cleanPhone : null } : {}),
   } });
@@ -1773,6 +1794,7 @@ export async function createEventUpdate(params: {
   category?: UpdateCategory;
   isPinned?: boolean;
   subEventId?: string | null;
+  invitationGroupId?: unknown;
 }): Promise<EventUpdateDTO> {
   const wedding = await assertCanManageWedding(
     params.weddingId,
@@ -1787,18 +1809,15 @@ export async function createEventUpdate(params: {
 
   const subEventId = resolveSubEventId(wedding, params.subEventId);
   const created = await prisma.$transaction(async (tx) => {
+    const invitationGroupId = await resolvePostingGroup(tx, wedding.id, params.invitationGroupId);
     if (params.isPinned) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${wedding.id}:pin`}, 0))::text`;
       await tx.socialPost.updateMany({ where: { weddingId: wedding.id, space: "social", isPinned: true }, data: { isPinned: false } });
       await tx.eventUpdate.updateMany({ where: { weddingId: wedding.id, isPinned: true }, data: { isPinned: false } });
     }
-    const attachment = params.mediaAssetId ? await tx.eventAsset.findFirst({
-      where: { id: params.mediaAssetId, weddingId: wedding.id, scope: "social" },
-      select: { id: true },
-    }) : null;
-    if (params.mediaAssetId && !attachment) {
-      throw new Error("Attachment not found for this event.");
-    }
+    const attachmentId = params.mediaAssetId
+      ? await claimSocialAttachment(tx, wedding.id, params.mediaAssetId, params.authorUserId)
+      : null;
     const update = await tx.eventUpdate.create({
       data: {
         weddingId: wedding.id,
@@ -1808,6 +1827,7 @@ export async function createEventUpdate(params: {
         isPinned: Boolean(params.isPinned),
         publicationStatus: "published",
         subEventId,
+        invitationGroupId,
       },
       include: {
         author: { select: { name: true } },
@@ -1820,10 +1840,11 @@ export async function createEventUpdate(params: {
         space: "social",
         kind: "announcement",
         content: textContent,
-        mediaAssetId: attachment?.id,
+        mediaAssetId: attachmentId,
         isPinned: Boolean(params.isPinned),
         status: "approved",
         subEventId,
+        invitationGroupId,
         sourceUpdateId: update.id,
       },
     });

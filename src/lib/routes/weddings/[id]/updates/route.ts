@@ -1,3 +1,4 @@
+import { invitationAudience } from "@/lib/invitation-groups";
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUserFromCookies } from "@/lib/auth";
 import {
@@ -58,6 +59,7 @@ export async function GET(
     where: {
       weddingId: access.wedding.id,
       publicationStatus: "published",
+      ...(!access.canManage ? { OR: invitationAudience(access.invitationGroupId ?? null) } : {}),
     },
     include: {
       author: { select: { name: true } },
@@ -132,6 +134,7 @@ export async function POST(
       category,
       isPinned,
       subEventId: subEventId ?? null,
+      invitationGroupId: body.invitationGroupId,
     });
 
     // Persist the post and its notification intents before starting background

@@ -103,6 +103,7 @@ export async function POST(
         postId: String(body.postId || ""),
         actorUserId: user.id,
         decision: body.decision === "reject" ? "reject" : "approve",
+        invitationGroupId: body.invitationGroupId,
       });
     } else if (body.action === "pin" || body.action === "unpin") {
       await setSocialPostPinned({
@@ -127,6 +128,7 @@ export async function POST(
         content,
         mediaAssetId: body.mediaAssetId || null,
         subEventId: body.subEventId || null,
+        invitationGroupId: body.invitationGroupId,
       });
       pendingSubmission = created.status === "pending";
       // Only an organizer's published (approved) post can prepare intents.

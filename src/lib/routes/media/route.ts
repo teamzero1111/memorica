@@ -132,6 +132,7 @@ export async function upload(req: NextRequest, weddingId: string) {
       mime: detectedMime,
       data,
       scope,
+      socialUploaderId: scope === "social" ? user.id : undefined,
     });
     return NextResponse.json({ asset }, { status: 201 });
   } catch (err) {
@@ -161,6 +162,22 @@ export async function read(id: string, req?: NextRequest, headOnly = false) {
   } else if (asset.scope === "social" || asset.scope === "photo") {
     if (!access.canAccessSocial) {
       return new NextResponse("Not found", { status: 404 });
+    }
+    if (asset.scope === "social" && !access.canManage) {
+      const posts = await prisma.socialPost.findMany({
+        where: { weddingId: asset.weddingId, mediaAssetId: id },
+        select: { space: true, invitationGroupId: true, status: true, authorUserId: true },
+      });
+      const canRead = posts.length ? posts.some((post) => {
+        if (post.space === "family") return access.canAccessFamily;
+        if (post.invitationGroupId && post.invitationGroupId !== access.invitationGroupId) return false;
+        return post.status === "approved" || (post.status === "pending" && post.authorUserId === user?.id);
+      }) : asset.socialUploaderId
+        ? asset.socialUploaderId === user?.id
+        : Boolean(await prisma.sharedPhoto.findFirst({
+            where: { weddingId: asset.weddingId, assetId: id }, select: { id: true },
+          }));
+      if (!canRead) return new NextResponse("Not found", { status: 404 });
     }
   } else {
     const attached =

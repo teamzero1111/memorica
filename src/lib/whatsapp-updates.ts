@@ -60,14 +60,16 @@ export function notificationKindForUpdateCategory(
  */
 export async function getEligibleUpdateRecipients(
   wedding: Pick<WeddingDTO, "id" | "ownerUserId">,
-  guestId?: string
+  guestId?: string,
+  invitationGroupId?: string | null
 ) {
   const rows = await getEligibleEventRecipients(
     wedding.id,
-    guestId ? { guestId } : undefined
+    { guestId, invitationGroupId }
   );
   return rows.map((row) => ({
     guestId: row.guestId,
+    invitationGroupId: row.invitationGroupId,
     name: row.name,
     phone: row.phone,
     consentAt: row.consentAt,
@@ -102,7 +104,11 @@ export async function preparePostNotificationIntents(input: {
     };
   }
   try {
-    const recipients = await getEligibleEventRecipients(input.wedding.id);
+    const post = await prisma.socialPost.findFirstOrThrow({
+      where: { id: input.postId, weddingId: input.wedding.id, status: "approved", space: "social" },
+      select: { invitationGroupId: true },
+    });
+    const recipients = await getEligibleEventRecipients(input.wedding.id, { invitationGroupId: post.invitationGroupId });
     if (!recipients.length) {
       return {
         status: "no_eligible_recipients",
@@ -256,16 +262,18 @@ export async function broadcastEventUpdate(params: {
     return { status: "skipped", reason: "sender_not_configured" };
   }
 
-  const recipients = (await getEligibleUpdateRecipients(params.wedding)).slice(0, MAX_BROADCAST_RECIPIENTS);
-
+  const published = await prisma.eventUpdate.findFirst({
+    where: { id: params.update.id, weddingId: params.wedding.id, publicationStatus: "published" },
+    select: { invitationGroupId: true, feedPosts: { where: { status: "approved" }, select: { id: true }, take: 1 } },
+  });
+  if (!published) return { status: "skipped", reason: "no_recipients" };
+  const [feedPost] = published.feedPosts;
+  const groupId = published.invitationGroupId;
+  const recipients = (await getEligibleUpdateRecipients(params.wedding, undefined, groupId)).slice(0, MAX_BROADCAST_RECIPIENTS);
   if (!recipients.length) {
     return { status: "skipped", reason: "no_recipients" };
   }
 
-  const feedPost = await prisma.socialPost.findFirst({
-    where: { sourceUpdateId: params.update.id, weddingId: params.wedding.id },
-    select: { id: true },
-  });
   const feedUrl = new URL(
     feedPost ? postPath(params.wedding.slug, feedPost.id) : `/events/${params.wedding.slug}/social`,
     config.origin
@@ -278,7 +286,7 @@ export async function broadcastEventUpdate(params: {
     const chunk = recipients.slice(i, i + SEND_CONCURRENCY);
     await Promise.all(
       chunk.map(async (recipient) => {
-        const live = (await getEligibleUpdateRecipients(params.wedding, recipient.guestId))[0];
+        const live = (await getEligibleUpdateRecipients(params.wedding, recipient.guestId, groupId))[0];
         if (!live) return;
         let normalized: string;
         try {
@@ -309,7 +317,7 @@ export async function broadcastEventUpdate(params: {
 
         // The guest may have changed their RSVP or withdrawn consent while the
         // batch was running. Recheck immediately before handing it to Meta.
-        const beforeSend = (await getEligibleUpdateRecipients(params.wedding, recipient.guestId))[0];
+        const beforeSend = (await getEligibleUpdateRecipients(params.wedding, recipient.guestId, groupId))[0];
         if (!beforeSend || beforeSend.phone !== live.phone) {
           await prisma.whatsAppUpdateNotification.updateMany({ where: { id: row.id, attemptToken, status: "sending" }, data: { status: "cancelled", error: "Guest is no longer eligible for wedding updates." } });
           return;

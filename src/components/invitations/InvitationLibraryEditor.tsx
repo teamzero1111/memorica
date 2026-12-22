@@ -12,11 +12,13 @@ import {
   Ellipsis,
   Pencil,
   Loader2,
+  MessageCircle,
   Plus,
   Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
+import { invitationShareUrl, invitationWhatsAppUrl } from "@/lib/invitation-sharing";
 import { useAuth } from "@/components/AuthProvider";
 import { INVITATION_FILE_ACCEPT, isInvitationVideoFile, isInvitationVideoMime, MAX_INVITATION_VIDEO_BYTES, MAX_UPLOADED_INVITATION_VIDEO_BYTES } from "@/lib/invitation-video";
 import type { EventMedia, EventSetup } from "@/lib/event-setup";
@@ -352,11 +354,17 @@ export default function InvitationLibraryEditor({
     setRemoval(null);
   }
 
+  function guestLink(entry: InvitationLibraryItemDTO) {
+    return invitationShareUrl(window.location.origin, wedding.slug, entry.linkKey);
+  }
+
+  function shareOnWhatsApp(entry: InvitationLibraryItemDTO) {
+    window.open(invitationWhatsAppUrl(wedding.eventTitle, guestLink(entry)), "_blank", "noopener,noreferrer");
+  }
+
   async function copyLink(entry: InvitationLibraryItemDTO) {
     try {
-      const url = new URL(`/invite/${wedding.slug}`, window.location.origin);
-      if (entry.linkKey !== "overall") url.searchParams.set("invitation", entry.linkKey);
-      await navigator.clipboard.writeText(url.toString());
+      await navigator.clipboard.writeText(guestLink(entry));
       setCopiedId(entry.id);
       onNotice(`Copied the link for “${entry.name}”. Sharing does not send a message or mark a guest invited.`);
       window.setTimeout(() => setCopiedId((current) => (current === entry.id ? null : current)), 2200);
@@ -521,6 +529,7 @@ export default function InvitationLibraryEditor({
                     }}>
                       <button type="button" disabled={disabled} onClick={() => onPreview(entry.linkKey)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-emerald-50 disabled:opacity-40"><Eye size={16}/>Preview</button>
                       <button type="button" disabled={disabled || draftDirty} title={draftDirty ? "Save changes before copying the guest link" : "Copy guest invitation link"} onClick={() => void copyLink(entry)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-emerald-50 disabled:opacity-40">{copiedId === entry.id ? <Check size={16}/> : <Copy size={16}/>}Copy link</button>
+                      <button type="button" disabled={disabled || draftDirty} title={draftDirty ? "Save changes before sharing the guest link" : undefined} onClick={() => shareOnWhatsApp(entry)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-emerald-50 disabled:opacity-40"><MessageCircle size={16}/>Share on WhatsApp</button>
                       <a href={`/api/media/${entry.asset.id}`} download={entry.asset.name} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-emerald-50"><Download size={16}/>Download</a>
                       <button type="button" disabled={disabled} onClick={() => setEditingId(editingId === entry.id ? null : entry.id)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-emerald-50 disabled:opacity-40"><Pencil size={16}/>Edit details</button>
                       {!entry.locked && <>

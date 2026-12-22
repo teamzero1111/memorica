@@ -49,6 +49,9 @@ interface HubData {
   posts: SocialPostDTO[];
   pendingPosts?: SocialPostDTO[];
   subEvents?: { id: string; name: string }[];
+  invitationGroups?: { id: string; name: string; eligibleCount: number }[];
+  postingGroupName?: string | null;
+  needsInvitationGroup?: boolean;
   broadcast?: {
     templateConfigured: boolean;
     recipientCount: number;
@@ -98,6 +101,14 @@ export default function CelebrationSocialHub({
   const [posts, setPosts] = useState<SocialPostDTO[]>([]);
   const [pendingPosts, setPendingPosts] = useState<SocialPostDTO[]>([]);
   const [subEvents, setSubEvents] = useState<{ id: string; name: string }[]>([]);
+  const [invitationGroups, setInvitationGroups] = useState<NonNullable<HubData["invitationGroups"]>>([]);
+  const [postingGroupName, setPostingGroupName] = useState<string | null>(null);
+  const [needsInvitationGroup, setNeedsInvitationGroup] = useState(false);
+  const [postGroupId, setPostGroupId] = useState("");
+  const selectedGroup = invitationGroups.find(group => group.id === postGroupId);
+  const chooseAudience = canManage && invitationGroups.length > 0;
+  const publishDialogRef = useRef<HTMLDialogElement>(null);
+  const [publishError, setPublishError] = useState("");
   const [broadcast, setBroadcast] = useState<{
     templateConfigured: boolean;
     recipientCount: number;
@@ -151,6 +162,8 @@ export default function CelebrationSocialHub({
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [moderatingId, setModeratingId] = useState<string | null>(null);
+  const [confirmApprovalId, setConfirmApprovalId] = useState<string | null>(null);
+  const [moderationError, setModerationError] = useState("");
   const [pinningId, setPinningId] = useState<string | null>(null);
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
@@ -163,6 +176,9 @@ export default function CelebrationSocialHub({
     setPosts(data.posts || []);
     setPendingPosts(data.pendingPosts || []);
     setSubEvents(data.subEvents || []);
+    setInvitationGroups(data.invitationGroups ?? []);
+    setPostingGroupName(data.postingGroupName ?? null);
+    setNeedsInvitationGroup(data.needsInvitationGroup === true);
     setBroadcast(data.broadcast || null);
   }, []);
 
@@ -235,11 +251,15 @@ export default function CelebrationSocialHub({
   useEffect(() => {
     if (!approvalOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setApprovalOpen(false);
+      if (e.key === "Escape" && !moderatingId) {
+        setConfirmApprovalId(null);
+        setModerationError("");
+        setApprovalOpen(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [approvalOpen]);
+  }, [approvalOpen, moderatingId]);
 
   async function uploadMedia(file: File): Promise<{ id: string; mime: string }> {
     if (!wedding) throw new Error("Event not loaded.");
@@ -276,17 +296,28 @@ export default function CelebrationSocialHub({
     }
   }
 
-  async function handleCreatePost(e: React.FormEvent) {
+  function handleCreatePost(e: React.FormEvent) {
     e.preventDefault();
-    if (!wedding || submitting) return;
-    const isAnnouncement = canManage && composerMode === "announcement";
-    if (!postContent.trim() && !postMediaId) return;
-    if (canManage && notifyWhatsApp && (isAnnouncement || eventInformationUpdate) && !postContent.trim()) {
+    if (!wedding || submitting || needsInvitationGroup || (!postContent.trim() && !postMediaId)) return;
+    if (canManage && notifyWhatsApp && (composerMode === "announcement" || eventInformationUpdate) && !postContent.trim()) {
       setNotice("Add the event details to send this update on WhatsApp.");
       return;
     }
+    if (chooseAudience) {
+      setPostGroupId("");
+      setPublishError("");
+      publishDialogRef.current?.showModal();
+      return;
+    }
+    void publishPost(null);
+  }
+
+  async function publishPost(groupId: string | null) {
+    if (!wedding || submitting) return;
+    const isAnnouncement = canManage && composerMode === "announcement";
     setSubmitting(true);
     setNotice("");
+    setPublishError("");
     try {
       if (isAnnouncement) {
         const res = await fetch(`/api/weddings/${wedding.id}/updates`, {
@@ -299,6 +330,7 @@ export default function CelebrationSocialHub({
           body: JSON.stringify({
             textContent: postContent,
             subEventId: postSubEventId || null,
+            invitationGroupId: canManage ? groupId : undefined,
             category: "announcement",
             mediaAssetId: postMediaId,
             notifyWhatsApp,
@@ -335,6 +367,7 @@ export default function CelebrationSocialHub({
             content: postContent,
             mediaAssetId: postMediaId,
             subEventId: postSubEventId || null,
+            invitationGroupId: canManage ? groupId : undefined,
             notifyWhatsApp: canManage && notifyWhatsApp,
             eventInformationUpdate: canManage && eventInformationUpdate,
           }),
@@ -360,8 +393,11 @@ export default function CelebrationSocialHub({
           );
         }
       }
+      publishDialogRef.current?.close();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Failed to publish post.");
+      const message = err instanceof Error ? err.message : "Failed to publish post.";
+      if (publishDialogRef.current?.open) setPublishError(message);
+      else setNotice(message);
     } finally {
       setSubmitting(false);
     }
@@ -449,10 +485,18 @@ export default function CelebrationSocialHub({
     }
   }
 
-  async function handleModerate(postId: string, decision: "approve" | "reject") {
+  function closeApproval() {
+    if (moderatingId) return;
+    setConfirmApprovalId(null);
+    setModerationError("");
+    setApprovalOpen(false);
+  }
+
+  async function handleModerate(postId: string, decision: "approve" | "reject", invitationGroupId?: string | null) {
     if (!wedding || moderatingId) return;
     setModeratingId(postId);
     setNotice("");
+    setModerationError("");
     try {
       const res = await fetch(`/api/weddings/${wedding.id}/social`, {
         method: "POST",
@@ -461,18 +505,19 @@ export default function CelebrationSocialHub({
           "Content-Type": "application/json",
           ...encodeUserHintHeader(user),
         },
-        body: JSON.stringify({ action: "moderate", postId, decision }),
+        body: JSON.stringify({ action: "moderate", postId, decision, invitationGroupId }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not update this post.");
       applyHubData(data);
+      setConfirmApprovalId(null);
       setNotice(
         decision === "approve"
           ? "Post approved and now visible in the feed."
           : "Post rejected and hidden from the feed."
       );
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not update this post.");
+      setModerationError(err instanceof Error ? err.message : "Could not update this post.");
     } finally {
       setModeratingId(null);
     }
@@ -553,8 +598,9 @@ export default function CelebrationSocialHub({
   const usesEventInfoTemplate = isAnnouncementComposer || eventInformationUpdate;
   const selectedDeliveryEnabled = usesEventInfoTemplate
     ? broadcast?.hostUpdateDeliveryEnabled : broadcast?.deliveryEnabled;
-  const eligibleNotificationCount =
-    broadcast?.eligibleCount ?? broadcast?.recipientCount ?? 0;
+  const eligibleNotificationCount = invitationGroups.length
+    ? selectedGroup?.eligibleCount ?? 0
+    : broadcast?.eligibleCount ?? broadcast?.recipientCount ?? 0;
 
   return (
     <div className={`mood-${wedding.moodTheme} ${embedded ? "space-y-5" : "mx-auto max-w-4xl px-4 py-6 sm:py-8 space-y-6"}`}>
@@ -646,7 +692,7 @@ export default function CelebrationSocialHub({
           aria-modal="true"
           aria-label="Posts awaiting approval"
           className="sheet-overlay fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-950/40 sm:p-4 backdrop-blur-sm"
-          onClick={() => setApprovalOpen(false)}
+          onClick={closeApproval}
         >
           <div
             className="sheet-panel relative w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 shadow-2xl border border-amber-200 space-y-4"
@@ -670,13 +716,14 @@ export default function CelebrationSocialHub({
               <button
                 type="button"
                 aria-label="Close"
-                onClick={() => setApprovalOpen(false)}
+                onClick={closeApproval}
                 className="shrink-0 rounded-full bg-stone-100 p-2 text-stone-500 transition hover:bg-stone-200 hover:text-stone-800"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
+            {moderationError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{moderationError}</p>}
             {pendingPosts.length === 0 ? (
               <div className="py-8 text-center space-y-3">
                 <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
@@ -686,7 +733,7 @@ export default function CelebrationSocialHub({
                 <p className="text-sm text-stone-500">No posts are waiting for your approval.</p>
                 <button
                   type="button"
-                  onClick={() => setApprovalOpen(false)}
+                  onClick={closeApproval}
                   className="mood-button inline-flex min-h-11 items-center rounded-xl px-5 py-2.5 text-xs font-semibold shadow-sm"
                 >
                   Done
@@ -707,6 +754,7 @@ export default function CelebrationSocialHub({
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-sm font-bold text-stone-900">{post.authorName}</span>
+                          {post.invitationGroupName && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-900">{post.invitationGroupName}</span>}
                           {post.subEventName && (
                             <span className="rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
                               {post.subEventName}
@@ -735,24 +783,42 @@ export default function CelebrationSocialHub({
                         className="max-h-64 w-full rounded-xl object-contain bg-stone-50 border border-stone-100"
                       />
                     )}
-                    <div className="flex gap-2 pt-1">
+                    {confirmApprovalId === post.id ? (
+                      <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                        <p className="text-sm font-semibold text-stone-900">Approve for {post.invitationGroupName}?</p>
+                        <p className="text-xs text-stone-600">This is {post.authorName}’s invitation group.</p>
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" disabled={Boolean(moderatingId)} onClick={() => setConfirmApprovalId(null)}
+                            className="min-h-11 rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold">Cancel</button>
+                          <button type="button" disabled={Boolean(moderatingId)}
+                            onClick={() => void handleModerate(post.id, "approve", post.invitationGroupId)}
+                            className="min-h-11 rounded-xl bg-emerald-700 px-3 text-xs font-semibold text-white disabled:opacity-40">
+                            {moderatingId === post.id ? "Approving…" : `Approve for ${post.invitationGroupName}`}
+                          </button>
+                        </div>
+                      </div>
+                    ) : <div className="flex gap-2 pt-1">
                       <button
                         type="button"
-                        disabled={moderatingId === post.id}
-                        onClick={() => handleModerate(post.id, "approve")}
+                        disabled={Boolean(moderatingId)}
+                        onClick={() => {
+                          setModerationError("");
+                          if (post.invitationGroupId) setConfirmApprovalId(post.id);
+                          else void handleModerate(post.id, "approve");
+                        }}
                         className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800 active:scale-95 disabled:opacity-40"
                       >
                         <Check className="h-3.5 w-3.5" /> Approve
                       </button>
                       <button
                         type="button"
-                        disabled={moderatingId === post.id}
-                        onClick={() => handleModerate(post.id, "reject")}
+                        disabled={Boolean(moderatingId)}
+                        onClick={() => void handleModerate(post.id, "reject")}
                         className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 active:scale-95 disabled:opacity-40"
                       >
                         <X className="h-3.5 w-3.5" /> Reject
                       </button>
-                    </div>
+                    </div>}
                   </article>
                 ))}
               </div>
@@ -829,9 +895,15 @@ export default function CelebrationSocialHub({
           </div>
         )}
 
+        {!canManage && (needsInvitationGroup || postingGroupName) && (
+          <p className="text-sm text-stone-600">{needsInvitationGroup
+            ? "Ask the host to assign you to an invitation group before posting."
+            : <>Posting to <strong>{postingGroupName}</strong></>}</p>
+        )}
+
         {subEvents.length > 0 && (
           <label className="block text-xs font-semibold text-stone-700">
-            Post to
+            Celebration
             <select
               value={postSubEventId}
               onChange={(e) => setPostSubEventId(e.target.value)}
@@ -855,7 +927,7 @@ export default function CelebrationSocialHub({
                 Notify guests on WhatsApp
               </label>
               <ComposerHelp label="WhatsApp notification details">
-                {eligibleNotificationCount > 0
+                {chooseAudience ? "The number of eligible WhatsApp recipients appears when you choose the invitation group." : eligibleNotificationCount > 0
                   ? `${eligibleNotificationCount} approved guest${eligibleNotificationCount === 1 ? "" : "s"} with RSVP Yes, a valid WhatsApp number and update opt-in. ${selectedDeliveryEnabled ? "Notifications are queued after publishing." : "WhatsApp delivery is waiting for setup."}`
                   : "No guests currently meet the WhatsApp rules. They need RSVP Yes, approved access, a valid WhatsApp number and update opt-in."}
               </ComposerHelp>
@@ -919,6 +991,7 @@ export default function CelebrationSocialHub({
             disabled={
               submitting ||
               uploadingMedia ||
+              needsInvitationGroup ||
               (!postContent.trim() && !postMediaId)
             }
             className="mood-button inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-semibold shadow-sm disabled:opacity-40 transition"
@@ -941,6 +1014,44 @@ export default function CelebrationSocialHub({
           </p>
         )}
       </form>
+
+      {chooseAudience && (
+        <dialog ref={publishDialogRef} aria-labelledby="publish-audience-heading"
+          onCancel={event => { if (submitting) event.preventDefault(); }}
+          className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[90dvh] w-full max-w-none overflow-y-auto rounded-t-3xl border border-emerald-100 bg-white p-5 shadow-xl backdrop:bg-stone-950/45 sm:inset-0 sm:m-auto sm:max-w-md sm:rounded-3xl sm:p-6">
+          <form className="space-y-4" onSubmit={event => {
+            event.preventDefault();
+            if (selectedGroup) void publishPost(selectedGroup.id);
+          }}>
+            <h2 id="publish-audience-heading" className="font-serif text-xl font-bold text-stone-900">
+              Who should see this {isAnnouncementComposer ? "announcement" : "post"}?
+            </h2>
+            <fieldset disabled={submitting} className="space-y-2">
+              <legend className="sr-only">Invitation group</legend>
+              {invitationGroups.map(group => (
+                <label key={group.id} className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-semibold ${postGroupId === group.id ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-stone-200 text-stone-800"}`}>
+                  <input type="radio" name="invitation-group" value={group.id} checked={postGroupId === group.id}
+                    onChange={() => setPostGroupId(group.id)} className="h-4 w-4 accent-emerald-700" />
+                  {group.name}
+                </label>
+              ))}
+            </fieldset>
+            {notifyWhatsApp && selectedGroup && (
+              <p className="text-sm text-stone-600">{eligibleNotificationCount} {eligibleNotificationCount === 1 ? "guest is" : "guests are"} eligible for WhatsApp updates.
+                {eligibleNotificationCount > 0 && !selectedDeliveryEnabled && " WhatsApp delivery is waiting for setup."}</p>
+            )}
+            {publishError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{publishError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" disabled={submitting} onClick={() => publishDialogRef.current?.close()}
+                className="min-h-11 rounded-xl border border-stone-300 px-4 text-sm font-semibold">Cancel</button>
+              <button type="submit" disabled={!selectedGroup || submitting}
+                className="min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-40">
+                {submitting ? "Publishing…" : selectedGroup ? `Publish to ${selectedGroup.name}` : "Publish"}
+              </button>
+            </div>
+          </form>
+        </dialog>
+      )}
 
       {subEvents.length > 0 && (
         <div className="flex overflow-x-auto gap-1.5 pb-1 no-scrollbar" role="group" aria-label="Filter feed by celebration">
@@ -1015,6 +1126,7 @@ export default function CelebrationSocialHub({
                           <Megaphone className="h-3 w-3" /> Announcement
                         </span>
                       )}
+                      {post.invitationGroupName && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-900">{post.invitationGroupName}</span>}
                       {post.subEventName && (
                         <span className="rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
                           {post.subEventName}

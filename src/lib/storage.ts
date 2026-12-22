@@ -117,13 +117,14 @@ export async function storeEventMedia(params: {
   mime: string;
   data: Buffer;
   scope: MediaScope;
+  socialUploaderId?: string;
 }): Promise<{ id: string; name: string; mime: string }> {
   const safeName = params.fileName.replace(/[^\w.\- ()]/g, "_").slice(0, 255) || "file";
   let storageUrl: string | null = null;
   let storedBytes: Buffer = params.data;
 
   const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
-  if (blobToken) {
+  if (blobToken && params.scope !== "social") {
     try {
       const pathname = `memorica/${params.weddingId}/${params.scope}/${Date.now()}-${safeName}`;
       const uploadRes = await fetch(
@@ -158,6 +159,7 @@ export async function storeEventMedia(params: {
       name: safeName,
       mime: params.mime,
       scope: params.scope,
+      socialUploaderId: params.socialUploaderId,
       storageUrl,
       data: storedBytes,
     },
