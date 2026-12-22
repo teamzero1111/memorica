@@ -18,7 +18,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
-import { INVITATION_FILE_ACCEPT, isInvitationVideoFile, MAX_INVITATION_VIDEO_BYTES } from "@/lib/invitation-video";
+import { INVITATION_FILE_ACCEPT, isInvitationVideoFile, isInvitationVideoMime, MAX_INVITATION_VIDEO_BYTES, MAX_UPLOADED_INVITATION_VIDEO_BYTES } from "@/lib/invitation-video";
 import type { EventMedia, EventSetup } from "@/lib/event-setup";
 import type { InvitationLibraryItemDTO, WeddingDTO } from "@/lib/types";
 import { encodeUserHintHeader } from "@/lib/types";
@@ -114,8 +114,37 @@ export default function InvitationLibraryEditor({
       if (!/\.(mp4|webm)$/i.test(file.name) && !["video/mp4", "video/webm"].includes(file.type)) {
         throw new Error("Choose MP4 or WebM. Export MOV/iPhone videos as MP4 with H.264 video and AAC audio.");
       }
+      if (file.size > MAX_UPLOADED_INVITATION_VIDEO_BYTES) {
+        throw new Error("Invitation videos must be 20 MB or smaller.");
+      }
       if (file.size > MAX_INVITATION_VIDEO_BYTES) {
-        throw new Error("Invitation videos must be 4 MB or smaller. Export a smaller MP4 and try again.");
+        const mime = isInvitationVideoMime(file.type)
+          ? file.type : /\.webm$/i.test(file.name) ? "video/webm" : "video/mp4";
+        const endpoint = `/api/weddings/${wedding.id}/invitation-video`;
+        const headers = { "Content-Type": "application/json" };
+        const authorization = await fetch(endpoint, {
+          method: "POST", headers, body: JSON.stringify({ mime, size: file.size }), signal,
+        });
+        const credentials = await authorization.json().catch(() => null);
+        if (!authorization.ok || !credentials?.clientToken) {
+          throw new Error(credentials?.error || "Could not start the video upload.");
+        }
+        const { put } = await import("@vercel/blob/client");
+        await put(credentials.pathname, file, {
+          access: "private", token: credentials.clientToken, contentType: mime, abortSignal: signal,
+          onUploadProgress: ({ percentage }) => onNotice(
+            percentage < 100 ? `Uploading invitation video… ${Math.floor(percentage)}%` : "Verifying invitation video…"
+          ),
+        });
+        const response = await fetch(endpoint, {
+          method: "PUT", headers, signal,
+          body: JSON.stringify({ id: credentials.id, mime, name: file.name.slice(0, 255) }),
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result?.asset) {
+          throw new Error(result?.error || "Could not add the uploaded video to the invitation.");
+        }
+        return result.asset as EventMedia;
       }
     }
     if (file.size === 0) throw new Error("The selected file is empty. Please choose another file.");
@@ -345,7 +374,7 @@ export default function InvitationLibraryEditor({
         <div className="min-w-0">
           <div className="flex items-center"><h3 className="font-serif text-lg font-bold text-stone-900">Invitations</h3>
             <HelpTip label="Invitation library">
-              Internal names are only visible to event organizers. Guests see the public event or ceremony name and the invitation file. Each invitation keeps a stable link even when you replace its file. The photo envelope uses the first couple photo as its cover; add other files for additional cards. Images and PDFs: up to 20 MB. MP4 or WebM: up to 4 MB.
+              Internal names are only visible to event organizers. Guests see the public event or ceremony name and the invitation file. Each invitation keeps a stable link even when you replace its file. The photo envelope uses the first couple photo as its cover; add other files for additional cards. Images and PDFs: up to 20 MB. MP4 or WebM: up to 20 MB.
             </HelpTip>
           </div>
           <p className="text-xs text-stone-500">Create an invitation or upload your own for the full wedding or a ceremony.</p>
@@ -440,7 +469,7 @@ export default function InvitationLibraryEditor({
               className="sr-only"
             />
           </label>
-          <p className="text-[11px] text-stone-500">JPG, PNG, WebP, GIF or PDF up to 20 MB. MP4 or WebM video up to 4 MB.</p>
+          <p className="text-[11px] text-stone-500">JPG, PNG, WebP, GIF or PDF up to 20 MB. MP4 or WebM video up to 20 MB.</p>
           {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">{error}</p>}
           <div className="flex flex-wrap gap-2">
             <button

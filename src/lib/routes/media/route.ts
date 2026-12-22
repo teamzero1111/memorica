@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUserFromCookies } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getWeddingAccess, mapWeddingToDTO } from "@/lib/db";
+import { isInvitationVideoBlobUrl, readInvitationVideoBlob } from "@/lib/invitation-video-blob";
 import { missingEventDetails } from "@/lib/event-setup";
 import { MAX_INVITATION_VIDEO_BYTES, videoByteRange } from "@/lib/invitation-video";
 import {
@@ -175,6 +176,12 @@ export async function read(id: string, req?: NextRequest, headOnly = false) {
     if (!access.canManage && (!attached || missingEventDetails(wedding).length)) {
       return new NextResponse("Not found", { status: 404 });
     }
+  }
+
+  if (isInvitationVideoBlobUrl(asset.storageUrl)) {
+    return readInvitationVideoBlob(
+      asset.storageUrl, asset, headOnly ? null : req?.headers.get("range") ?? null, headOnly, req?.signal
+    );
   }
 
   const bytes = await readStoredMediaBytes(asset);

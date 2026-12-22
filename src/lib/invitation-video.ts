@@ -1,5 +1,12 @@
 // Keep multipart uploads below the hosting platform's default request limit.
 export const MAX_INVITATION_VIDEO_BYTES = 4 * 1024 * 1024;
+export const MAX_UPLOADED_INVITATION_VIDEO_BYTES = 20 * 1024 * 1024;
+export type InvitationVideoMime = "video/mp4" | "video/webm";
+
+export function isInvitationVideoMime(value: unknown): value is InvitationVideoMime {
+  return value === "video/mp4" || value === "video/webm";
+}
+
 export const INVITATION_FILE_ACCEPT = "image/jpeg,image/png,image/webp,image/gif,application/pdf,video/mp4,video/webm,.jpg,.jpeg,.png,.webp,.gif,.pdf,.mp4,.webm";
 
 export function isInvitationVideoFile(file: { type: string; name: string }) {

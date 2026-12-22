@@ -4,12 +4,13 @@ In **Invitation cards**, choose **Upload image, PDF or video**. Upload the overa
 
 ## Formats and size
 
-- MP4 and WebM, up to 4 MiB (shown as 4 MB in the interface).
+- Uploaded invitation cards accept MP4 and WebM up to 20 MiB (shown as 20 MB) when private video storage is connected. Generated Floral Wedding videos and social post videos retain their 4 MiB limit.
 - For the widest phone compatibility, export MP4 with H.264 video and AAC audio. Uploads do not transcode video. An MP4 container can still contain an unsupported codec; the preview/fallback explains how to export it.
 - QuickTime MOV is rejected with an export-to-MP4 message. HEIC/AVIF photos remain rejected as photos, never mistaken for video.
-- The size limit is enforced in the browser and again against detected video bytes on the server, even if the claimed file type is an image. It leaves multipart overhead below Vercel's default 4.5 MB request limit. Larger videos need a direct cloud upload flow; increasing only the form limit will not enable them.
+- Videos over 4 MiB upload directly from the browser to a private Vercel Blob store. The server verifies the organizer before issuing a short-lived upload token for one file path, then checks the stored size and video signature before adding the asset to the invitation draft.
+- Keep the existing media route for smaller uploads. Vercel's default 4.5 MB request limit still applies to that route. The private store path reuses the existing asset and invitation tables.
 
-The existing authorized media storage path is reused; no new schema, credentials or hosting services are required. Existing image/PDF and photo-gallery behavior is preserved.
+Before deploying, connect a **Private** Vercel Blob store and add its read/write token as the server-only `INVITATION_VIDEO_BLOB_READ_WRITE_TOKEN`. If the token is absent, uploads over 4 MiB return an availability message. The bigger files do not fall back to database storage. Keep the existing media token separate.
 
 ## Guest playback
 
@@ -17,7 +18,7 @@ The public invitation includes the selected saved video without sign-in. No vide
 
 The same player is used in the host's full invitation preview and send-review preview. Editor/send-review thumbnails do not autoplay. Opening a WhatsApp invitation link displays the hosted video; the video is not sent as a WhatsApp media attachment and does not change the approved message template.
 
-Video responses support single HTTP byte ranges, suffix/open-ended ranges, correct 206/416 responses, HEAD and streamed bodies. Authorization is checked before any range or metadata is returned. Unattached/incomplete setup media and private social/photo/receipt assets retain their existing protections.
+Video responses support single HTTP byte ranges, suffix/open-ended ranges, correct 206/416 responses, HEAD and streamed bodies. The app checks access before reading a private Blob and streams its requested bytes without exposing the storage URL. Authorization is checked before any range or metadata is returned. Unattached/incomplete setup media and private social/photo/receipt assets retain their existing protections.
 
 ## Verification
 
