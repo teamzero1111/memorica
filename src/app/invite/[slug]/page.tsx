@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
-import { WeddingEnvelope } from "@/components/invitations/WeddingEnvelope";
+import { InvitationPlaybackContext } from "@/components/invitations/InvitationPlaybackContext";
 import InvitationContents from "@/components/invitations/InvitationContents";
 import GuestSignInBanner from "@/components/invitations/GuestSignInBanner";
 import GuestRsvp, { type RsvpGuest } from "@/components/invitations/GuestRsvp";
@@ -31,7 +31,6 @@ function PublicInvitationPage() {
   const { user, invitedWeddings, loading: authLoading } = useAuth();
   const [data, setData] = useState<InvitationData | null>(null);
   const [error, setError] = useState("");
-  const [revealed, setRevealed] = useState(false);
   const userId = user?.id;
   const liveAccess = invitedWeddings.find(event=>event.slug===slug)?.myAccessStatus;
   const load = useCallback(async () => {
@@ -60,10 +59,32 @@ function PublicInvitationPage() {
     previewCard: data.wedding.selectedCard || null,
     previewTitle: data.wedding.selectedInvitationTitle || null,
   };
-  return <WeddingEnvelope enabled={data.wedding.eventType === "Wedding"} brideName={data.wedding.setup.brideName} groomName={data.wedding.setup.groomName} storageKey={`memorica:opened:${slug}:${invitation}`} onReveal={() => setRevealed(true)}>
-    <InvitationContents event={publicModel} guestName={data.personalizedGuest?.name} topContent={<GuestSignInBanner inviteToken={token || data.personalizedGuest?.inviteToken} canViewUpdates={data.viewerAccess.canViewUpdates} canManage={data.viewerAccess.canManage} slug={slug} rsvpStatus={data.personalizedGuest?.rsvpStatus} accessStatus={data.personalizedGuest?.accessStatus}/> }>
-      <GuestRsvp eventDate={data.wedding.date} eventEndDate={data.wedding.endDate} key={`${slug}:${invitation}:${token || "public"}`} slug={slug} invitationKey={data.wedding.selectedInvitationKey} inviteToken={token} guest={data.personalizedGuest} revealed={revealed} canViewUpdates={data.viewerAccess.canViewUpdates} canManage={data.viewerAccess.canManage} confirmAfterSignIn={query.get("rsvp") === "confirm"} onSaved={load}/>
-    </InvitationContents>
-  </WeddingEnvelope>;
+  return (
+    <InvitationPlaybackContext.Provider value>
+      <InvitationContents
+        event={publicModel}
+        guestName={data.personalizedGuest?.name}
+        topContent={<GuestSignInBanner
+          inviteToken={token || data.personalizedGuest?.inviteToken}
+          canViewUpdates={data.viewerAccess.canViewUpdates}
+          canManage={data.viewerAccess.canManage}
+          slug={slug}
+          rsvpStatus={data.personalizedGuest?.rsvpStatus}
+        />}
+      >
+        <GuestRsvp
+          key={`${slug}:${invitation}:${token || "public"}`}
+          slug={slug}
+          invitationKey={data.wedding.selectedInvitationKey}
+          inviteToken={token}
+          guest={data.personalizedGuest}
+          canViewUpdates={data.viewerAccess.canViewUpdates}
+          canManage={data.viewerAccess.canManage}
+          confirmAfterSignIn={query.get("rsvp") === "confirm"}
+          onSaved={load}
+        />
+      </InvitationContents>
+    </InvitationPlaybackContext.Provider>
+  );
 }
 export default function Page() { return <Suspense fallback={<p className="p-8 text-center text-sm">Opening your invitation…</p>}><PublicInvitationPage/></Suspense>; }

@@ -28,8 +28,11 @@ export async function submitSignedInRsvp(userId: string | undefined, slug: strin
     if (body[key] != null && typeof body[key] !== "string") throw new Error("Invalid RSVP details.");
   }
   const attending = body.rsvpStatus === "yes";
+  // Older invitation tabs may still submit dates. A response from the current
+  // form omits those fields and leaves any saved travel details in place.
+  const legacyArrival = "plannedArrival" in body || "arrivalLater" in body;
   const arrival = attending && body.arrivalLater !== true ? body.plannedArrival as string | null | undefined : null;
-  if (attending && !arrival && body.arrivalLater !== true) throw new Error("Choose an arrival date or confirm your arrival date later.");
+  if (legacyArrival && attending && !arrival && body.arrivalLater !== true) throw new Error("Choose an arrival date or confirm your arrival date later.");
   for (const value of [arrival]) {
     if (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value)) {
       throw new Error("Choose a valid arrival date.");
@@ -56,8 +59,10 @@ export async function submitSignedInRsvp(userId: string | undefined, slug: strin
     authenticatedUserId: user.id, verifiedContactOnly: true,
     rsvpStatus: body.rsvpStatus as RsvpStatus,
     whatsappOptIn: body.whatsappOptIn as boolean | undefined,
-    plannedArrival: arrival || null, plannedDeparture: null,
-    sharePlannedDates: attending && Boolean(arrival) && body.sharePlannedDates === true,
+    ...(legacyArrival ? {
+      plannedArrival: arrival || null, plannedDeparture: null,
+      sharePlannedDates: attending && Boolean(arrival) && body.sharePlannedDates === true,
+    } : {}),
     }, tx);
   }, { timeout: 15000 });
 }

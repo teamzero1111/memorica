@@ -39,7 +39,9 @@ function load(file){
     assert.equal(currentUser.whatsappConsentAt,null,"Saving contact details must not silently opt in");
     assert.equal((await prisma.guest.findUnique({where:{id:unrelated.id}})).linkedUserId,null,"Self-declared numbers must never claim another invitation");
     assert.equal((await getWeddingAccess(event.id,user.id)).canViewUpdates,false);
-    assert.equal((await post({rsvpStatus:"yes"})).status,400,"Yes requires an arrival date or an explicit confirm-later choice");
+    const simpleYes = await post({ rsvpStatus: "yes" });
+    assert.equal(simpleYes.status, 200, "A Yes RSVP can be saved without an arrival date");
+    assert.equal((await simpleYes.json()).guest.plannedArrival, null);
     assert.equal((await post({rsvpStatus:"yes",plannedArrival:"2027-02-30",plannedDeparture:"2027-03-01"})).status,400);
     assert.equal((await post({rsvpStatus:"yes",arrivalLater:true})).status,200,"Arrival can explicitly be confirmed later");
     assert.equal((await post({rsvpStatus:"garbage"})).status,400);
@@ -60,11 +62,17 @@ function load(file){
       assert.equal(result.status, 200);
       return (await result.json()).personalizedGuest.whatsappConsentNumber;
     };
-    assert.equal(await consentFromInvite(), null, "An RSVPed guest without prior consent starts unchecked");
+    assert.equal(await consentFromInvite(), null, "Submitting RSVP without a WhatsApp choice does not grant consent");
     const staleNumber = await post({ rsvpStatus: "yes", arrivalLater: true, whatsappOptIn: true, whatsappOptInPhone: "+919000000000" });
     assert.equal(staleNumber.status, 409, "A draft cannot opt in a different number");
-    assert.equal((await post({ rsvpStatus: "yes", arrivalLater: true, whatsappOptIn: true, whatsappOptInPhone: currentUser.whatsappPhone })).status, 200);
+    assert.equal((await post({ rsvpStatus: "yes", whatsappOptIn: true, whatsappOptInPhone: currentUser.whatsappPhone })).status, 200);
     assert.equal(await consentFromInvite(), currentUser.whatsappPhone, "Matching event consent is returned to its owner");
+    const originalConsent = await prisma.guest.findUniqueOrThrow({ where: { id: response.id } });
+    const simpleRepeat = await post({ rsvpStatus: "yes", whatsappOptIn: true, whatsappOptInPhone: currentUser.whatsappPhone });
+    assert.equal(simpleRepeat.status, 200);
+    assert.equal((await simpleRepeat.json()).guest.plannedArrival.slice(0, 10), "2027-02-14", "The simplified RSVP preserves an existing arrival date");
+    const repeated = await prisma.guest.findUniqueOrThrow({ where: { id: response.id } });
+    assert.deepEqual(repeated.whatsappConsentAt, originalConsent.whatsappConsentAt, "Repeated consent for the same number preserves queued notification eligibility");
     await prisma.guest.update({ where: { id: response.id }, data: { whatsappConsentPhone: "+919000000000" } });
     assert.equal(await consentFromInvite(), null, "Consent for a different number is never preselected");
     assert.equal((await post({ rsvpStatus: "yes", arrivalLater: true, whatsappOptIn: false, whatsappOptInPhone: currentUser.whatsappPhone })).status, 200);
@@ -85,6 +93,6 @@ function load(file){
     const denied=await post({rsvpStatus:"no",inviteToken:response.inviteToken});
     assert.equal(denied.status,409,"A different verified Google account cannot edit a claimed invitation");
     assert.equal((await prisma.guest.findUnique({where:{id:response.id}})).linkedUserId,user.id);
-    console.log("PASS: anonymous RSVP blocked; Google identity and mandatory contact enforced; self-declared phone cannot claim guests; consent explicit; Yes dates validated; No/Maybe dates cleared; forged contact/count ignored; history and single-owner claims preserved. No messages sent.");
+    console.log("PASS: anonymous RSVP blocked; Google identity and mandatory contact enforced; self-declared phone cannot claim guests; consent explicit; simple Yes accepts no date and preserves saved dates; legacy dates validated; No/Maybe dates cleared; forged contact/count ignored; history and single-owner claims preserved. No messages sent.");
   } finally { await prisma.$disconnect(); await database.cleanup(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

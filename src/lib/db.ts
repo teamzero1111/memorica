@@ -1542,7 +1542,9 @@ export async function submitGuestRsvp(params: {
   updatedGuest = await client.guest.update({ where: { id: updatedGuest.id }, data: {
     ...(resolutionType !== "flagged_conflict" ? { rsvpInvitationCardId: rsvpCard?.id ?? null } : {}),
     accessRequestedAt: params.rsvpStatus === "yes" && updatedGuest.accessStatus === "pending" ? updatedGuest.accessRequestedAt || now : null,
-    ...(params.whatsappOptIn !== undefined ? { whatsappConsentAt: params.whatsappOptIn ? now : null, whatsappConsentPhone: params.whatsappOptIn ? cleanPhone : null } : {}),
+    ...(params.whatsappOptIn === false ? { whatsappConsentAt: null, whatsappConsentPhone: null } : {}),
+    ...(params.whatsappOptIn === true && (!updatedGuest.whatsappConsentAt || updatedGuest.whatsappConsentPhone !== cleanPhone)
+      ? { whatsappConsentAt: now, whatsappConsentPhone: cleanPhone } : {}),
   } });
 
   if (

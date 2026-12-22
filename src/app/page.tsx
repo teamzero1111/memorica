@@ -1,6 +1,6 @@
 "use client";
 
-import { guestAccessLabel } from "@/lib/guest-access";
+import { guestRsvpLabel } from "@/lib/guest-access";
 import { AVAILABLE_EVENT_TYPES, missingEventDetails } from "@/lib/event-setup";
 import { formatCountdownLabel } from "@/lib/format";
 import DateInput from "@/components/DateInput";
@@ -304,7 +304,7 @@ export default function HomePage() {
               >
                 <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-rose-700">
                   <span>
-                    YOU’RE INVITED · RSVP: {w.myRsvpStatus}
+                    {w.myRsvpStatus === "pending" ? "You’re invited" : `RSVP saved · ${guestRsvpLabel(w.myRsvpStatus)}`}
                   </span>
                   {w.canAccessFamily && (
                     <span className="rounded-full bg-amber-100 border border-amber-200 px-2.5 py-0.5 text-amber-900">
@@ -337,8 +337,6 @@ export default function HomePage() {
                   >
                     Invitation &amp; RSVP
                   </Link>
-                  <p className="w-full text-xs text-stone-500">{guestAccessLabel(w.myAccessStatus,w.myRsvpStatus)}</p>
-
                 </div>
               </article>
             ))

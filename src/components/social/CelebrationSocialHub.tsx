@@ -554,6 +554,8 @@ export default function CelebrationSocialHub({
           <p className="text-sm text-stone-600 leading-relaxed">
             {errorCode === "WHATSAPP_NUMBER_REQUIRED"
               ? "Add your WhatsApp number so we can send RSVP confirmations and celebration updates. Use the prompt shown on your screen, then come back to the feed."
+              : errorCode === "FORBIDDEN_NOT_INVITED"
+              ? "Wedding Circle is currently unavailable for this invitation. You can still open your invitation and view your RSVP."
               : errorMessage ||
                 "Continue with Google to access your invitation, post moments, and share photos."}
           </p>

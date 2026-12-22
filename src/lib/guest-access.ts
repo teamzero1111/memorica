@@ -48,11 +48,11 @@ export function isEligibleWhatsAppNotificationRecipient(
 }
 
 export type GuestAccessStatus = "pending" | "approved" | "declined" | "revoked";
-export function guestAccessLabel(status?: string | null, rsvp?: string | null) {
-  if (status === "revoked") return "Access removed";
-  if (status === "declined") return "Request declined";
-  if (rsvp !== "yes") return "Invitation only";
-  return status === "approved" ? "Wedding Circle approved" : "Waiting for host approval";
+export function guestRsvpLabel(rsvp?: string | null) {
+  if (rsvp === "yes") return "Attending";
+  if (rsvp === "no") return "Unable to attend";
+  if (rsvp === "maybe") return "Maybe";
+  return "RSVP requested";
 }
 
 /** Return the current viewer's number only for consent recorded on that number. */
