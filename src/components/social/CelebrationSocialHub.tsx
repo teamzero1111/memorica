@@ -128,7 +128,6 @@ export default function CelebrationSocialHub({
   const [postContent, setPostContent] = useState("");
   const [attachment, setAttachment] = useState<{ id: string; mime: string } | null>(null);
   const postMediaId = attachment?.id;
-  const [postSubEventId, setPostSubEventId] = useState("");
   const [notifyWhatsApp, setNotifyWhatsApp] = useState(true);
   const [eventInformationUpdate, setEventInformationUpdate] = useState(false);
   const draftKey = user?.id && wedding?.id ? `memorica:feed-draft:${user.id}:${wedding.id}` : null;
@@ -140,7 +139,6 @@ export default function CelebrationSocialHub({
       const draft = JSON.parse(sessionStorage.getItem(draftKey) || "null");
       setPostContent(typeof draft?.text === "string" ? draft.text : "");
       setComposerMode(draft?.mode === "announcement" ? "announcement" : "post");
-      setPostSubEventId(typeof draft?.ceremony === "string" ? draft.ceremony : "");
       setAttachment(typeof draft?.attachment?.id === "string" && typeof draft.attachment.mime === "string" ? draft.attachment : null);
       setNotifyWhatsApp(draft?.notifyWhatsApp !== false);
       setEventInformationUpdate(draft?.eventInformationUpdate === true);
@@ -153,11 +151,11 @@ export default function CelebrationSocialHub({
     try {
       if (!postContent && !attachment) sessionStorage.removeItem(draftKey);
       else sessionStorage.setItem(draftKey, JSON.stringify({
-        text: postContent, mode: composerMode, ceremony: postSubEventId, attachment,
+        text: postContent, mode: composerMode, attachment,
         notifyWhatsApp, eventInformationUpdate,
       }));
     } catch { /* The current draft stays available in the composer. */ }
-  }, [draftKey, loadedDraftKey, postContent, composerMode, postSubEventId, attachment, notifyWhatsApp, eventInformationUpdate]);
+  }, [draftKey, loadedDraftKey, postContent, composerMode, attachment, notifyWhatsApp, eventInformationUpdate]);
 
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -329,7 +327,6 @@ export default function CelebrationSocialHub({
           },
           body: JSON.stringify({
             textContent: postContent,
-            subEventId: postSubEventId || null,
             invitationGroupId: canManage ? groupId : undefined,
             category: "announcement",
             mediaAssetId: postMediaId,
@@ -366,7 +363,6 @@ export default function CelebrationSocialHub({
             kind: postMediaId ? "photo" : "moment",
             content: postContent,
             mediaAssetId: postMediaId,
-            subEventId: postSubEventId || null,
             invitationGroupId: canManage ? groupId : undefined,
             notifyWhatsApp: canManage && notifyWhatsApp,
             eventInformationUpdate: canManage && eventInformationUpdate,
@@ -901,24 +897,6 @@ export default function CelebrationSocialHub({
           <p className="text-sm text-stone-600">{needsInvitationGroup
             ? "Ask the host to assign you to an invitation group before posting."
             : <>Posting to <strong>{postingGroupName}</strong></>}</p>
-        )}
-
-        {subEvents.length > 0 && (
-          <label className="block text-xs font-semibold text-stone-700">
-            Celebration
-            <select
-              value={postSubEventId}
-              onChange={(e) => setPostSubEventId(e.target.value)}
-              className="mt-1 w-full min-h-11 rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm sm:max-w-xs"
-            >
-              <option value="">General</option>
-              {subEvents.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
         )}
 
         {canManage && (

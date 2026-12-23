@@ -1,6 +1,6 @@
 "use client";
 
-import { Chrome } from "lucide-react";
+import Image from "next/image";
 
 export function GoogleSignIn({ configured, loading, accountError, href, onRetry }: {
   configured: boolean | null;
@@ -12,7 +12,8 @@ export function GoogleSignIn({ configured, loading, accountError, href, onRetry 
   return <>
     {configured === true && (
       <a href={href} className="w-full min-h-12 flex items-center justify-center gap-3 rounded-xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-800 shadow-sm hover:bg-stone-50">
-        <Chrome className="h-5 w-5 text-emerald-700" />Continue with Google
+        <Image src="/google-g.png" alt="" width={18} height={18} className="shrink-0 object-contain" />
+        Continue with Google
       </a>
     )}
     {configured === true && (
