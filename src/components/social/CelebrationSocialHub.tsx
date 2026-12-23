@@ -124,6 +124,9 @@ export default function CelebrationSocialHub({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [ceremonyFilter, setCeremonyFilter] = useState<CeremonyFilter>("all");
+  const [feedGroupId, setFeedGroupId] = useState<string | null>(null);
+  const requestedGroupRef = useRef<string | null>(null);
+  const loadedGroupRef = useRef<string | null>(null);
   const [composerMode, setComposerMode] = useState<"post" | "announcement">("post");
   const [postContent, setPostContent] = useState("");
   const [attachment, setAttachment] = useState<{ id: string; mime: string } | null>(null);
@@ -184,6 +187,7 @@ export default function CelebrationSocialHub({
     async (filter: CeremonyFilter = ceremonyFilter) => {
       const requestId = ++requestSeqRef.current;
       const activeFocus = focusPostId || null;
+      const groupId = requestedGroupRef.current;
       setLoading(true);
       setErrorCode(null);
       setErrorMessage(null);
@@ -192,6 +196,7 @@ export default function CelebrationSocialHub({
         if (filter !== "all") {
           query.set("subEventId", filter === "overall" ? "overall" : filter);
         }
+        if (groupId) query.set("previewGroupId", groupId);
         if (activeFocus) query.set("postId", activeFocus);
         const queryString = query.toString();
         const res = await fetch(
@@ -210,6 +215,11 @@ export default function CelebrationSocialHub({
           setErrorMessage(data.error || "Unable to open celebration feed.");
           return;
         }
+        if (groupId && !data.invitationGroups?.some((group: { id: string }) => group.id === groupId)) {
+          requestedGroupRef.current = null;
+          setFeedGroupId(null);
+        }
+        loadedGroupRef.current = requestedGroupRef.current;
         applyHubData(data);
         loadedFocusRef.current = activeFocus;
       } catch {
@@ -226,6 +236,9 @@ export default function CelebrationSocialHub({
 
   useEffect(() => {
     scrolledFocusRef.current = null;
+    requestedGroupRef.current = null;
+    loadedGroupRef.current = null;
+    setFeedGroupId(null);
     setCeremonyFilter("all");
     void load("all");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -370,7 +383,7 @@ export default function CelebrationSocialHub({
         });
         const data = (await res.json().catch(() => ({}))) as HubData & { error?: string };
         if (!res.ok) throw new Error(data.error || "Could not share moment.");
-        applyHubData(data);
+        refreshFeedAfterMutation(data);
         if (draftKey) { try { sessionStorage.removeItem(draftKey); } catch { /* Storage may be unavailable. */ } }
         setPostContent("");
         setAttachment(null);
@@ -412,7 +425,7 @@ export default function CelebrationSocialHub({
     });
     if (res.ok) {
       const data = await res.json();
-      applyHubData(data);
+      refreshFeedAfterMutation(data);
     }
   }
 
@@ -431,7 +444,7 @@ export default function CelebrationSocialHub({
     });
     if (res.ok) {
       const data = await res.json();
-      applyHubData(data);
+      refreshFeedAfterMutation(data);
       setCommentDrafts((prev) => ({ ...prev, [postId]: "" }));
     }
   }
@@ -448,7 +461,7 @@ export default function CelebrationSocialHub({
     );
     if (res.ok) {
       const data = await res.json();
-      applyHubData(data);
+      refreshFeedAfterMutation(data);
     }
   }
 
@@ -468,7 +481,7 @@ export default function CelebrationSocialHub({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not update pin.");
-      applyHubData(data);
+      refreshFeedAfterMutation(data);
       setNotice(
         pinned
           ? "Pinned to the top of the feed. Only one item stays pinned."
@@ -505,7 +518,7 @@ export default function CelebrationSocialHub({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not update this post.");
-      applyHubData(data);
+      refreshFeedAfterMutation(data);
       setConfirmApprovalId(null);
       setNotice(
         decision === "approve"
@@ -517,6 +530,19 @@ export default function CelebrationSocialHub({
     } finally {
       setModeratingId(null);
     }
+  }
+
+  function refreshFeedAfterMutation(data: HubData) {
+    if (requestedGroupRef.current) void load("all");
+    else applyHubData(data);
+  }
+
+  function selectFeedGroup(groupId: string | null) {
+    if (requestedGroupRef.current === groupId) return;
+    requestedGroupRef.current = groupId;
+    setFeedGroupId(groupId);
+    setCeremonyFilter("all");
+    void load("all");
   }
 
   function selectCeremonyFilter(next: CeremonyFilter) {
@@ -1037,7 +1063,27 @@ export default function CelebrationSocialHub({
         </dialog>
       )}
 
-      {subEvents.length > 0 && (
+      {chooseAudience && (
+        <div className="flex overflow-x-auto gap-1.5 pb-1 no-scrollbar" role="group" aria-label="Filter feed by invitation group">
+          {[{ id: null, name: "Overall" }, ...invitationGroups].map(group => (
+            <button
+              key={group.id ?? "overall"}
+              type="button"
+              aria-pressed={feedGroupId === group.id}
+              onClick={() => selectFeedGroup(group.id)}
+              className={`min-h-11 shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition ${
+                feedGroupId === group.id
+                  ? "bg-emerald-800 text-white"
+                  : "border border-stone-200 bg-white text-stone-700 hover:bg-emerald-50"
+              }`}
+            >
+              {group.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {!chooseAudience && subEvents.length > 0 && (
         <div className="flex overflow-x-auto gap-1.5 pb-1 no-scrollbar" role="group" aria-label="Filter feed by celebration">
           {[
             { id: "all" as CeremonyFilter, label: "All posts" },
@@ -1061,7 +1107,9 @@ export default function CelebrationSocialHub({
         </div>
       )}
 
-      {posts.length === 0 ? (
+      {loading && feedGroupId !== loadedGroupRef.current ? (
+        <p role="status" className="py-8 text-center text-sm text-stone-500">Loading feed…</p>
+      ) : posts.length === 0 ? (
         <div className="celebration-empty">
           <img
             src="/illustrations/social-memories.jpg"
@@ -1070,9 +1118,11 @@ export default function CelebrationSocialHub({
           />
           <h3>Nothing here yet</h3>
           <p>
-            {ceremonyFilter === "all"
-              ? "Be the first to share a post with everyone here."
-              : "Posts tagged here will appear in this view."}
+            {feedGroupId
+              ? "Posts shared with this group or all groups will appear here."
+              : ceremonyFilter === "all"
+                ? "Be the first to share a post with everyone here."
+                : "Posts tagged here will appear in this view."}
           </p>
         </div>
       ) : (

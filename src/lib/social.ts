@@ -188,7 +188,7 @@ export async function formatSocialPosts(
 export async function getSocialHubData(
   weddingIdOrSlug: string,
   userId: string,
-  options?: { subEventId?: string | null; focusPostId?: string | null }
+  options?: { subEventId?: string | null; focusPostId?: string | null; previewGroupId?: string }
 ): Promise<{
   wedding: WeddingDTO;
   detailedRole: string;
@@ -236,11 +236,15 @@ export async function getSocialHubData(
   const groups = await invitationGroups(weddingId);
   const viewerGroupId = access.invitationGroupId ?? null;
   const groupNames = new Map(groups.map(({ id, name }) => [id, name]));
+  const requestedGroupId = options?.previewGroupId;
+  const previewGroupId = requestedGroupId && groupNames.has(requestedGroupId)
+    ? requestedGroupId
+    : undefined;
   const [posts, pendingPosts, guestRows, photoRows] = await Promise.all([
     formatSocialPosts(weddingId, "social", userId, {
       subEventId: options?.subEventId,
       includePendingMine: true,
-      viewerGroupId: access.canManage ? undefined : viewerGroupId,
+      viewerGroupId: access.canManage ? previewGroupId : viewerGroupId,
       groupNames: access.canManage ? groupNames : undefined,
       subEvents,
       ...(options?.focusPostId ? { focusPostId: options.focusPostId } : {}),

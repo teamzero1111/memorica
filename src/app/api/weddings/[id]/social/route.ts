@@ -63,9 +63,11 @@ export async function GET(
         ? null
         : rawSubEvent;
     const focusPostId = req.nextUrl.searchParams.get("postId");
+    const previewGroupId = req.nextUrl.searchParams.get("previewGroupId");
     const data = await getSocialHubData(params.id, user.id, {
       subEventId,
       ...(focusPostId ? { focusPostId } : {}),
+      ...(previewGroupId ? { previewGroupId } : {}),
     });
     return NextResponse.json(data, { headers: { "Cache-Control": "private, no-store", "Vary": "Cookie" } });
   } catch (err) {

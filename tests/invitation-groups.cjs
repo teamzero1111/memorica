@@ -124,6 +124,17 @@ function load(file) {
         [allPost.content, allAnnouncement.textContent, privateTitle].sort());
     }
 
+    const groupContents = async (user, previewGroupId) =>
+      (await getSocialHubData(event.id, user.id, { previewGroupId })).posts.map(row => row.content).sort();
+    assert.deepEqual(await groupContents(host, family.id),
+      [allPost.content, allAnnouncement.textContent, post.content].sort());
+    assert.deepEqual(await groupContents(host, friends.id),
+      [allPost.content, allAnnouncement.textContent, announcement.textContent].sort());
+    assert.deepEqual(await groupContents(host),
+      [allPost.content, allAnnouncement.textContent, post.content, announcement.textContent].sort());
+    assert.deepEqual(await groupContents(first, friends.id), await groupContents(first),
+      "A guest cannot change their feed permissions using the organizer preview filter");
+
     const allRecipients = [firstGuest.id, secondGuest.id].sort();
     const allPostIntents = await preparePostNotificationIntents({
       wedding: event, postId: allPost.id, requested: true,

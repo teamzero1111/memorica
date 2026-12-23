@@ -123,6 +123,7 @@ function createHarness({ fetchImpl, reduceMotion = false }) {
       formatCountdownLabel: () => "In 30 days",
     },
     "@/lib/types": {
+      ALL_INVITATION_GROUPS: "all-groups",
       encodeUserHintHeader: () => ({}),
       formatWeddingDateRange: () => "14–15 Mar 2027",
     },
@@ -247,6 +248,9 @@ function createHarness({ fetchImpl, reduceMotion = false }) {
     scrollCalls,
     fetchCalls,
     article,
+    button(label) {
+      return findElements(tree, node => node.type === "button" && node.props.children === label)[0];
+    },
     cleanup() {
       global.window = previousWindow;
       global.document = previousDocument;
@@ -328,6 +332,49 @@ function createHarness({ fetchImpl, reduceMotion = false }) {
     assert.ok(staleHarness.article("second-post"));
   } finally {
     staleHarness.cleanup();
+  }
+
+  const sharedPost = makePost("all-groups-post", "Shared with everyone");
+  const familyPost = makePost("family-post", "Family post");
+  const friendsPost = makePost("friends-post", "Friends post");
+  const invitationGroups = [{ id: "family", name: "Family" }, { id: "friends", name: "Friends" }];
+  let finishFamily;
+  const groupHarness = createHarness({
+    async fetchImpl(_postId, url) {
+      const group = new URL(url, "https://memorica.example").searchParams.get("previewGroupId");
+      const respond = posts => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ ...makeHub(posts), canManage: true, invitationGroups }),
+      });
+      if (group === "family") {
+        return new Promise(resolve => { finishFamily = () => resolve(respond([sharedPost, familyPost])); });
+      }
+      return respond(group === "friends" ? [sharedPost, friendsPost] : [sharedPost, familyPost, friendsPost]);
+    },
+  });
+  try {
+    await groupHarness.mount({});
+    assert.equal(groupHarness.button("Overall").props["aria-pressed"], true);
+    assert.ok(groupHarness.article("family-post"));
+    assert.ok(groupHarness.article("friends-post"));
+    groupHarness.button("Family").props.onClick();
+    await groupHarness.resolvePending();
+    assert.equal(groupHarness.article("friends-post"), undefined, "Hide the old feed while switching");
+    groupHarness.button("Friends").props.onClick();
+    await groupHarness.resolvePending();
+    finishFamily();
+    await groupHarness.resolvePending();
+    assert.equal(groupHarness.button("Friends").props["aria-pressed"], true);
+    assert.ok(groupHarness.article("all-groups-post"));
+    assert.ok(groupHarness.article("friends-post"));
+    assert.equal(groupHarness.article("family-post"), undefined, "Ignore stale results from another group");
+    groupHarness.button("Overall").props.onClick();
+    await groupHarness.resolvePending();
+    assert.ok(groupHarness.article("family-post"));
+    assert.ok(groupHarness.article("friends-post"));
+  } finally {
+    groupHarness.cleanup();
   }
 
   assert.match(source, /valid WhatsApp number/);
