@@ -33,7 +33,7 @@ function load(file) {
     const { submitSignedInRsvp } = load("src/lib/guest-rsvp.ts");
     const { listGuestApprovals, reviewGuestApprovals } = load("src/lib/guest-approvals.ts");
     const { createSocialPost, moderateSocialPost, getSocialHubData, addSocialComment, toggleSocialReaction } = load("src/lib/social.ts");
-    const { preparePostNotificationIntents } = load("src/lib/whatsapp-updates.ts");
+    const { preparePostNotificationIntents, prepareUpdateNotificationIntents } = load("src/lib/whatsapp-updates.ts");
     const media = load("src/lib/routes/media/route.ts");
     const updates = load("src/lib/routes/weddings/[id]/updates/route.ts");
     const accounts = await Promise.all(["host", "first", "second"].map((name, index) => prisma.user.create({
@@ -107,7 +107,39 @@ function load(file) {
     const intents = await prisma.whatsAppUpdateNotification.findMany({ where: { postId: post.id } });
     assert.deepEqual(intents.map(row => row.guestId), [firstGuest.id]);
 
+    const { ALL_INVITATION_GROUPS } = load("src/lib/types.ts");
+    const allPost = await createSocialPost({
+      ...postInput, authorUserId: host.id, invitationGroupId: ALL_INVITATION_GROUPS, content: "Post for all groups",
+    });
+    const allAnnouncement = await createEventUpdate({
+      weddingId: event.id, authorUserId: host.id, invitationGroupId: ALL_INVITATION_GROUPS,
+      category: "announcement", textContent: "Announcement for all groups",
+    });
+    const allAnnouncementPost = await prisma.socialPost.findFirstOrThrow({
+      where: { weddingId: event.id, sourceUpdateId: allAnnouncement.id },
+    });
+    for (const [guest, privateTitle] of [[first, postInput.content], [second, announcement.textContent]]) {
+      const feed = await getSocialHubData(event.id, guest.id);
+      assert.deepEqual(feed.posts.map(row => row.content).sort(),
+        [allPost.content, allAnnouncement.textContent, privateTitle].sort());
+    }
+
+    const allRecipients = [firstGuest.id, secondGuest.id].sort();
+    const allPostIntents = await preparePostNotificationIntents({
+      wedding: event, postId: allPost.id, requested: true,
+    });
+    assert.equal(allPostIntents.eligibleCount, 2);
+    const allAnnouncementIntents = await prepareUpdateNotificationIntents({
+      wedding: event, update: allAnnouncement, requested: true,
+    });
+    assert.equal(allAnnouncementIntents.eligibleCount, 2);
+    for (const postId of [allPost.id, allAnnouncementPost.id]) {
+      const notifications = await prisma.whatsAppUpdateNotification.findMany({ where: { postId } });
+      assert.deepEqual(notifications.map(row => row.guestId).sort(), allRecipients);
+    }
+
     const guestPost = { ...postInput, authorUserId: first.id, content: "My post" };
+    await assert.rejects(createSocialPost({ ...guestPost, invitationGroupId: ALL_INVITATION_GROUPS }), /only post to your invitation group/);
     await assert.rejects(createSocialPost({ ...guestPost, invitationGroupId: friends.id }), /only post to your invitation group/);
     const submitted = await createSocialPost(guestPost);
     assert.equal(submitted.status, "pending");

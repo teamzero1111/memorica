@@ -226,6 +226,8 @@ export interface SocialCommentDTO {
   createdAt: string;
 }
 
+export const ALL_INVITATION_GROUPS = "all-groups";
+
 export interface SocialPostDTO {
   invitationGroupId?: string | null;
   invitationGroupName?: string | null;

@@ -26,6 +26,7 @@ import {
 import { useAuth } from "@/components/AuthProvider";
 import { SOCIAL_REACTIONS, formatCountdownLabel } from "@/lib/format";
 import {
+  ALL_INVITATION_GROUPS,
   SocialPostDTO,
   WeddingDTO,
   encodeUserHintHeader,
@@ -105,7 +106,6 @@ export default function CelebrationSocialHub({
   const [postingGroupName, setPostingGroupName] = useState<string | null>(null);
   const [needsInvitationGroup, setNeedsInvitationGroup] = useState(false);
   const [postGroupId, setPostGroupId] = useState("");
-  const selectedGroup = invitationGroups.find(group => group.id === postGroupId);
   const chooseAudience = canManage && invitationGroups.length > 0;
   const publishDialogRef = useRef<HTMLDialogElement>(null);
   const [publishError, setPublishError] = useState("");
@@ -596,9 +596,13 @@ export default function CelebrationSocialHub({
   const usesEventInfoTemplate = isAnnouncementComposer || eventInformationUpdate;
   const selectedDeliveryEnabled = usesEventInfoTemplate
     ? broadcast?.hostUpdateDeliveryEnabled : broadcast?.deliveryEnabled;
-  const eligibleNotificationCount = invitationGroups.length
-    ? selectedGroup?.eligibleCount ?? 0
-    : broadcast?.eligibleCount ?? broadcast?.recipientCount ?? 0;
+  const allEligibleCount = broadcast?.eligibleCount ?? broadcast?.recipientCount ?? 0;
+  const audienceOptions = [
+    { id: ALL_INVITATION_GROUPS, name: "All groups", eligibleCount: allEligibleCount },
+    ...invitationGroups,
+  ];
+  const selectedAudience = audienceOptions.find(option => option.id === postGroupId);
+  const eligibleNotificationCount = chooseAudience ? selectedAudience?.eligibleCount ?? 0 : allEligibleCount;
 
   return (
     <div className={`mood-${wedding.moodTheme} ${embedded ? "space-y-5" : "mx-auto max-w-4xl px-4 py-6 sm:py-8 space-y-6"}`}>
@@ -907,7 +911,7 @@ export default function CelebrationSocialHub({
                 Notify guests on WhatsApp
               </label>
               <ComposerHelp label="WhatsApp notification details">
-                {chooseAudience ? "The number of eligible WhatsApp recipients appears when you choose the invitation group." : eligibleNotificationCount > 0
+                {chooseAudience ? "The number of eligible WhatsApp recipients appears when you choose an audience." : eligibleNotificationCount > 0
                   ? `${eligibleNotificationCount} approved guest${eligibleNotificationCount === 1 ? "" : "s"} with RSVP Yes, a valid WhatsApp number and update opt-in. ${selectedDeliveryEnabled ? "Notifications are queued after publishing." : "WhatsApp delivery is waiting for setup."}`
                   : "No guests currently meet the WhatsApp rules. They need RSVP Yes, approved access, a valid WhatsApp number and update opt-in."}
               </ComposerHelp>
@@ -1001,14 +1005,14 @@ export default function CelebrationSocialHub({
           className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[90dvh] w-full max-w-none overflow-y-auto rounded-t-3xl border border-emerald-100 bg-white p-5 shadow-xl backdrop:bg-stone-950/45 sm:inset-0 sm:m-auto sm:max-w-md sm:rounded-3xl sm:p-6">
           <form className="space-y-4" onSubmit={event => {
             event.preventDefault();
-            if (selectedGroup) void publishPost(selectedGroup.id);
+            if (selectedAudience) void publishPost(selectedAudience.id);
           }}>
             <h2 id="publish-audience-heading" className="font-serif text-xl font-bold text-stone-900">
               Who should see this {isAnnouncementComposer ? "announcement" : "post"}?
             </h2>
             <fieldset disabled={submitting} className="space-y-2">
-              <legend className="sr-only">Invitation group</legend>
-              {invitationGroups.map(group => (
+              <legend className="sr-only">Audience</legend>
+              {audienceOptions.map(group => (
                 <label key={group.id} className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-semibold ${postGroupId === group.id ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-stone-200 text-stone-800"}`}>
                   <input type="radio" name="invitation-group" value={group.id} checked={postGroupId === group.id}
                     onChange={() => setPostGroupId(group.id)} className="h-4 w-4 accent-emerald-700" />
@@ -1016,7 +1020,7 @@ export default function CelebrationSocialHub({
                 </label>
               ))}
             </fieldset>
-            {notifyWhatsApp && selectedGroup && (
+            {notifyWhatsApp && selectedAudience && (
               <p className="text-sm text-stone-600">{eligibleNotificationCount} {eligibleNotificationCount === 1 ? "guest is" : "guests are"} eligible for WhatsApp updates.
                 {eligibleNotificationCount > 0 && !selectedDeliveryEnabled && " WhatsApp delivery is waiting for setup."}</p>
             )}
@@ -1024,9 +1028,9 @@ export default function CelebrationSocialHub({
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" disabled={submitting} onClick={() => publishDialogRef.current?.close()}
                 className="min-h-11 rounded-xl border border-stone-300 px-4 text-sm font-semibold">Cancel</button>
-              <button type="submit" disabled={!selectedGroup || submitting}
+              <button type="submit" disabled={!selectedAudience || submitting}
                 className="min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-40">
-                {submitting ? "Publishing…" : selectedGroup ? `Publish to ${selectedGroup.name}` : "Publish"}
+                {submitting ? "Publishing…" : selectedAudience ? `Publish to ${selectedAudience.id === ALL_INVITATION_GROUPS ? "all groups" : selectedAudience.name}` : "Publish"}
               </button>
             </div>
           </form>

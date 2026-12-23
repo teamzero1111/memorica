@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { ALL_INVITATION_GROUPS } from "./types";
 
 export function invitationGroups(weddingId: string) {
   return prisma.invitationCard.findMany({
@@ -18,6 +19,7 @@ export async function resolvePostingGroup(
   if (guestGroup !== undefined && requested != null && requested !== guestGroup) {
     throw new Error("Forbidden: You can only post to your invitation group.");
   }
+  if (guestGroup === undefined && requested === ALL_INVITATION_GROUPS) return null;
   const selected = guestGroup === undefined ? requested : guestGroup;
   if (typeof selected === "string" && selected) {
     const group = await tx.invitationCard.findFirst({
