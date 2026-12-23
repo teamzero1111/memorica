@@ -1,3 +1,4 @@
+import { readHostApprovalSettings } from "@/lib/host-approval-settings";
 import { invitationAudience } from "@/lib/invitation-groups";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -45,7 +46,7 @@ export async function GET(
   const wedding = access.wedding;
 
   if (access.canManage) {
-    const [guestRows, updateRows, analyticsRows] = await Promise.all([
+    const [guestRows, updateRows, analyticsRows, ownerApprovalSettings] = await Promise.all([
       prisma.guest.findMany({
         where: { weddingId: wedding.id },
         include: { addedBy: { select: { name: true } } },
@@ -61,6 +62,10 @@ export async function GET(
         orderBy: { createdAt: "desc" },
         take: 100,
       }),
+      access.isOwner ? prisma.wedding.findUnique({
+        where: { id: wedding.id },
+        select: { hostApprovalWhatsApp: true, hostApprovalOptedInAt: true },
+      }) : null,
     ]);
 
     return NextResponse.json({
@@ -68,6 +73,7 @@ export async function GET(
       role: "host",
       detailedRole: access.detailedRole,
       isOwner: access.isOwner,
+      ...(ownerApprovalSettings ? { hostApprovalAlerts: readHostApprovalSettings(ownerApprovalSettings) } : {}),
       canManage: true,
       canAccessFinances: access.canAccessFinances,
       canAccessFamily: access.canAccessFamily,
@@ -75,7 +81,7 @@ export async function GET(
       guests: guestRows.map(mapGuestToDTO),
       updates: updateRows.map(mapUpdateToDTO),
       analytics: analyticsRows.map(mapAnalyticsToDTO),
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   }
 
   const updateRows = await prisma.eventUpdate.findMany({
@@ -124,6 +130,9 @@ export async function PATCH(
 
   try {
     const body = await req.json();
+    if (!access.isOwner && body?.hostApprovalAlerts !== undefined) {
+      return NextResponse.json({ error: "Only the event owner can change host approval alerts." }, { status: 403 });
+    }
     const updated = await updateWedding(access.wedding.id, user.id, body);
     const res = NextResponse.json({ wedding: updated });
     return res;

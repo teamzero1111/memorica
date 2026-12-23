@@ -1,3 +1,4 @@
+import { hostApprovalSettingsUpdate } from "./host-approval-settings";
 import { claimSocialAttachment, resolvePostingGroup } from "./invitation-groups";
 import { contactValues } from "./contact-import";
 import { validPhone } from "./contact-validation";
@@ -769,6 +770,7 @@ export async function createWedding(params: {
   endDate: string;
   venue: string;
   description?: string;
+  hostApprovalAlerts?: unknown;
 }): Promise<WeddingDTO> {
   const eventType = params.eventType || "Wedding";
   if (!EVENT_TYPES.includes(eventType)) throw new Error("Choose a valid event type.");
@@ -808,6 +810,7 @@ export async function createWedding(params: {
     );
   }
 
+  const approvalSettings = params.hostApprovalAlerts === undefined ? {} : hostApprovalSettingsUpdate(params.hostApprovalAlerts);
   const slug = await generateUniqueWeddingSlug(coupleNames, eventTitle);
 
   const created = await prisma.$transaction(async (tx) => {
@@ -824,6 +827,7 @@ export async function createWedding(params: {
         endDate: parsedEndDate,
         venue,
         description,
+        ...approvalSettings,
       },
     });
 
@@ -883,6 +887,7 @@ export async function updateWedding(
     venue?: string;
     description?: string;
     invitations?: unknown;
+    hostApprovalAlerts?: unknown;
   }
 ): Promise<WeddingDTO> {
   const wedding = await assertCanManageWedding(
@@ -901,7 +906,14 @@ export async function updateWedding(
     endDate?: Date | null;
     venue?: string;
     description?: string | null;
+    hostApprovalWhatsApp?: string | null;
+    hostApprovalOptedInAt?: Date | null;
   } = {};
+
+  if (updates.hostApprovalAlerts !== undefined) {
+    if (wedding.ownerUserId !== actorUserId) throw new Error("Only the event owner can change host approval alerts.");
+    Object.assign(dataToUpdate, hostApprovalSettingsUpdate(updates.hostApprovalAlerts, wedding));
+  }
 
   if (updates.eventType !== undefined) {
     if (typeof updates.eventType !== "string" || !EVENT_TYPES.includes(updates.eventType)) throw new Error("Choose a valid event type.");

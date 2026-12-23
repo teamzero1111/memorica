@@ -98,6 +98,9 @@ model Wedding {
   analytics      AnalyticsEvent[]
   contactTests   WhatsAppContactTest[]
   invitationCards InvitationCard[]
+  hostApprovalWhatsApp String?
+  hostApprovalOptedInAt DateTime?
+  hostApprovalLastAttemptAt DateTime?
 
   @@index([ownerUserId])
 }

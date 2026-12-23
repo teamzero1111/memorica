@@ -3,6 +3,7 @@ import { isVisibleHostTab } from "@/lib/event-navigation";
 import { guestInvitationStage } from "@/lib/guest-invitation-stage";
 import MobileEventNav, { HostTab } from "@/components/MobileEventNav";
 import GuestJoiningRequests from "@/components/guests/GuestJoiningRequests";
+import HostApprovalAlertFields from "@/components/guests/HostApprovalAlertFields";
 import GuestRoster from "@/components/guests/GuestRoster";
 import ChatBot from "@/components/ChatBot";
 import EventCreatedCelebration from "@/components/EventCreatedCelebration";
@@ -106,6 +107,7 @@ export default function HostWeddingWorkspacePage() {
   const [editDate, setEditDate] = useState("");
   const [editEndDate, setEditEndDate] = useState("");
   const [editVenue, setEditVenue] = useState("");
+  const [hostApprovalAlerts, setHostApprovalAlerts] = useState({ phone: "", optedIn: false });
   const [savingDetails, setSavingDetails] = useState(false);
 
   const syncUpdatedWedding = useCallback((updated: WeddingDTO) => {
@@ -148,10 +150,17 @@ export default function HostWeddingWorkspacePage() {
       if (!initialTabDecidedRef.current) {
         initialTabDecidedRef.current = true;
         if (!missingEventDetails(data.wedding).length) {
-          setActiveTab("feed");
+          const query = new URLSearchParams(window.location.search);
+          if (query.get("tab") === "guests" && query.get("filter") === "waiting") {
+            setRosterFilter("waiting");
+            setActiveTab("guests");
+          } else {
+            setActiveTab("feed");
+          }
         }
       }
       setIsOwner(Boolean(data.isOwner));
+      if (data.hostApprovalAlerts) setHostApprovalAlerts(data.hostApprovalAlerts);
       setMyRoleLabel(data.detailedRole === "co_admin" ? "Co-Admin" : "Owner");
       setGuests(data.guests || []);
       setAnalytics(data.analytics || []);
@@ -219,6 +228,7 @@ export default function HostWeddingWorkspacePage() {
           date: startObj.toISOString(),
           endDate: endObj.toISOString(),
           venue: editVenue,
+          ...(isOwner ? { hostApprovalAlerts } : {}),
         }),
       });
       const data = await res.json();
@@ -613,6 +623,8 @@ export default function HostWeddingWorkspacePage() {
                 className="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-rose-600 focus:outline-none"
               />
             </div>
+
+            {isOwner && <HostApprovalAlertFields value={hostApprovalAlerts} onChange={setHostApprovalAlerts} disabled={savingDetails} />}
 
             <div className="flex items-center justify-between pt-2 border-t border-stone-100">
               {isOwner ? (

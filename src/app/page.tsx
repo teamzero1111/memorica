@@ -1,5 +1,6 @@
 "use client";
 
+import HostApprovalAlertFields from "@/components/guests/HostApprovalAlertFields";
 import { guestRsvpLabel } from "@/lib/guest-access";
 import { AVAILABLE_EVENT_TYPES, missingEventDetails } from "@/lib/event-setup";
 import { formatCountdownLabel } from "@/lib/format";
@@ -46,6 +47,7 @@ export default function HomePage() {
   const [date, setDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [venue, setVenue] = useState("");
+  const [hostApprovalAlerts, setHostApprovalAlerts] = useState({ phone: "", optedIn: false });
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -122,6 +124,7 @@ export default function HomePage() {
           date: startObj.toISOString(),
           endDate: endObj.toISOString(),
           venue,
+          hostApprovalAlerts,
         }),
       });
       const data = await res.json();
@@ -578,6 +581,8 @@ export default function HomePage() {
                   className="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-rose-600 focus:outline-none"
                 />
               </div>
+
+              <HostApprovalAlertFields value={hostApprovalAlerts} onChange={setHostApprovalAlerts} disabled={creating} />
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button

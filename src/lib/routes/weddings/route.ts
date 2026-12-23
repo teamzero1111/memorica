@@ -58,6 +58,7 @@ export async function POST(req: NextRequest) {
       endDate: endDate || "",
       venue: venue || "",
       description,
+      hostApprovalAlerts: body.hostApprovalAlerts,
     });
 
     const { rawToken, expiresAt } = await createDatabaseSession(user.id);
