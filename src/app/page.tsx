@@ -47,7 +47,8 @@ export default function HomePage() {
   const [date, setDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [venue, setVenue] = useState("");
-  const [hostApprovalAlerts, setHostApprovalAlerts] = useState({ phone: "", optedIn: false });
+  const [hostApprovalAlerts, setHostApprovalAlerts] = useState({ phone: "", optedIn: true });
+  const enablingApprovalAlerts = hostApprovalAlerts.optedIn && Boolean(hostApprovalAlerts.phone.trim());
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -124,7 +125,7 @@ export default function HomePage() {
           date: startObj.toISOString(),
           endDate: endObj.toISOString(),
           venue,
-          hostApprovalAlerts,
+          hostApprovalAlerts: { ...hostApprovalAlerts, optedIn: enablingApprovalAlerts },
         }),
       });
       const data = await res.json();
@@ -582,7 +583,7 @@ export default function HomePage() {
                 />
               </div>
 
-              <HostApprovalAlertFields value={hostApprovalAlerts} onChange={setHostApprovalAlerts} disabled={creating} />
+              <HostApprovalAlertFields forNewEvent value={hostApprovalAlerts} onChange={setHostApprovalAlerts} disabled={creating} />
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
@@ -597,7 +598,7 @@ export default function HomePage() {
                   disabled={creating}
                   className="rounded-xl bg-rose-700 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-rose-800 disabled:opacity-50"
                 >
-                  {creating ? "Creating..." : "Create Event"}
+                  {creating ? "Creating..." : enablingApprovalAlerts ? "Create event & enable alerts" : "Create Event"}
                 </button>
               </div>
             </form>
