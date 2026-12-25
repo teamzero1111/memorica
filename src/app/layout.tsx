@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 import { AuthProvider } from "@/components/AuthProvider";
 import { Navbar } from "@/components/Navbar";
@@ -34,6 +35,7 @@ export default function RootLayout({
             </div>
           </footer>
         </AuthProvider>
+        <Analytics />
       </body>
     </html>
   );
