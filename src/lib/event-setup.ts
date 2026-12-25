@@ -1,3 +1,12 @@
+import {
+  MAX_MUSIC_CLIP_SECONDS,
+  MAX_MUSIC_START_SECONDS,
+  MIN_MUSIC_CLIP_SECONDS,
+  MUSIC_UPLOAD_MIME,
+  builtinMusicTrack,
+  type InvitationMusic,
+} from "./invitation-music";
+
 export const EVENT_TYPES = [
   "Birthday",
   "Anniversary",
@@ -31,12 +40,13 @@ export interface EventSetup {
   otherHashtags: string;
   card: EventMedia | null;
   photos: EventMedia[];
+  music: InvitationMusic | null;
 }
 export const EMPTY_SETUP: EventSetup = {
   groomName: "", brideName: "",
   invitationMode: "universal", subEvents: [],
   partnerOneMother: "", partnerOneFather: "", partnerTwoMother: "", partnerTwoFather: "",
-  coupleHashtag: "", otherHashtags: "", card: null, photos: [],
+  coupleHashtag: "", otherHashtags: "", card: null, photos: [], music: null,
 };
 export function normalizeEventSetup(value: unknown): EventSetup {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid event details.");
@@ -79,6 +89,33 @@ export function normalizeEventSetup(value: unknown): EventSetup {
   result.card = input.card ? media(input.card) : null;
   if (input.photos !== undefined && !Array.isArray(input.photos)) throw new Error("Invalid couple photos.");
   result.photos = (Array.isArray(input.photos) ? input.photos : []).slice(0, 8).map(media);
+  if (input.music !== undefined && input.music !== null) {
+    if (typeof input.music !== "object" || Array.isArray(input.music)) throw new Error("Invalid background music.");
+    const raw = input.music as Record<string, unknown>;
+    const source = raw.source;
+    if (source !== "library" && source !== "upload") throw new Error("Choose background music from the library or upload an MP3.");
+    const startSeconds = raw.startSeconds;
+    const clipSeconds = raw.clipSeconds;
+    if (typeof startSeconds !== "number" || !Number.isInteger(startSeconds) || startSeconds < 0 || startSeconds > MAX_MUSIC_START_SECONDS) {
+      throw new Error("Choose where the background music starts.");
+    }
+    if (typeof clipSeconds !== "number" || !Number.isInteger(clipSeconds) || clipSeconds < MIN_MUSIC_CLIP_SECONDS || clipSeconds > MAX_MUSIC_CLIP_SECONDS) {
+      throw new Error("Choose a background music length between 1 second and 10 minutes.");
+    }
+    if (typeof raw.loop !== "boolean") throw new Error("Choose whether the background music loops.");
+    if (source === "library") {
+      const trackId = typeof raw.trackId === "string" ? raw.trackId : "";
+      if (!builtinMusicTrack(trackId)) throw new Error("Choose an available background song.");
+      result.music = { source, trackId, asset: null, startSeconds, clipSeconds, loop: raw.loop };
+    } else {
+      if (!raw.asset) throw new Error("Upload an MP3 file for background music.");
+      const asset = media(raw.asset);
+      if (asset.mime !== MUSIC_UPLOAD_MIME) throw new Error("Background music must be an MP3 file.");
+      result.music = { source, trackId: null, asset, startSeconds, clipSeconds, loop: raw.loop };
+    }
+  } else if (input.music === null) {
+    result.music = null;
+  }
   return result;
 }
 export function parseEventSetup(raw: string): EventSetup {

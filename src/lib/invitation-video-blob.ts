@@ -8,24 +8,40 @@ import {
   videoByteRange,
   type InvitationVideoMime,
 } from "@/lib/invitation-video";
+import {
+  MAX_UPLOADED_INVITATION_MUSIC_BYTES,
+  MUSIC_UPLOAD_MIME,
+} from "@/lib/invitation-music";
 
-const pathPrefix = "/memorica/invitation-videos/";
+const videoPathPrefix = "/memorica/invitation-videos/";
+const musicPathPrefix = "/memorica/invitation-audio/";
 const assetSelect = { id: true, name: true, mime: true } as const;
+
+export type InvitationBlobMime = InvitationVideoMime | typeof MUSIC_UPLOAD_MIME;
 
 export function invitationVideoBlobToken() {
   return process.env.INVITATION_VIDEO_BLOB_READ_WRITE_TOKEN;
 }
 
-function uploadPath(weddingId: string, userId: string, id: string, mime: InvitationVideoMime) {
+function uploadPath(weddingId: string, userId: string, id: string, mime: InvitationBlobMime) {
+  if (mime === MUSIC_UPLOAD_MIME) {
+    return `${musicPathPrefix.slice(1)}${weddingId}/${userId}/${id}/music.mp3`;
+  }
   const extension = mime === "video/mp4" ? "mp4" : "webm";
-  return `${pathPrefix.slice(1)}${weddingId}/${userId}/${id}/video.${extension}`;
+  return `${videoPathPrefix.slice(1)}${weddingId}/${userId}/${id}/video.${extension}`;
 }
 
-export function isInvitationVideoBlobUrl(value: string | null): value is string {
+function maxBytesFor(mime: InvitationBlobMime) {
+  return mime === MUSIC_UPLOAD_MIME
+    ? MAX_UPLOADED_INVITATION_MUSIC_BYTES
+    : MAX_UPLOADED_INVITATION_VIDEO_BYTES;
+}
+
+function isInvitationBlobUrl(value: string | null, prefixes: readonly string[]): value is string {
   if (!value) return false;
   try {
     const url = new URL(value);
-    if (!url.pathname.startsWith(pathPrefix) || url.username || url.password) return false;
+    if (!prefixes.some((prefix) => url.pathname.startsWith(prefix)) || url.username || url.password) return false;
     if (url.protocol === "https:" && url.hostname.endsWith(".private.blob.vercel-storage.com")) return true;
     const localApi = process.env.VERCEL_BLOB_API_URL;
     return process.env.NODE_ENV === "development" && !!localApi &&
@@ -36,11 +52,19 @@ export function isInvitationVideoBlobUrl(value: string | null): value is string 
   }
 }
 
-export async function authorizeInvitationVideoBlob(
+export function isInvitationMediaBlobUrl(value: string | null): value is string {
+  return isInvitationBlobUrl(value, [videoPathPrefix, musicPathPrefix]);
+}
+
+export function isInvitationVideoBlobUrl(value: string | null): value is string {
+  return isInvitationBlobUrl(value, [videoPathPrefix]);
+}
+
+export async function authorizeInvitationMediaBlob(
   token: string,
   weddingId: string,
   userId: string,
-  mime: InvitationVideoMime,
+  mime: InvitationBlobMime,
   size: number,
 ) {
   const id = randomUUID().replaceAll("-", "");
@@ -57,12 +81,12 @@ export async function authorizeInvitationVideoBlob(
   return { id, pathname, clientToken };
 }
 
-export async function registerInvitationVideoBlob(
+export async function registerInvitationMediaBlob(
   token: string,
   weddingId: string,
   userId: string,
   id: string,
-  mime: InvitationVideoMime,
+  mime: InvitationBlobMime,
   name: string,
 ) {
   const pathname = uploadPath(weddingId, userId, id, mime);
@@ -70,9 +94,9 @@ export async function registerInvitationVideoBlob(
     if (error instanceof BlobNotFoundError) return null;
     throw error;
   });
-  if (!blob || blob.pathname !== pathname || !isInvitationVideoBlobUrl(blob.url) ||
+  if (!blob || blob.pathname !== pathname || !isInvitationMediaBlobUrl(blob.url) ||
       new URL(blob.url).pathname !== `/${pathname}` || blob.contentType !== mime ||
-      !Number.isSafeInteger(blob.size) || blob.size < 12 || blob.size > MAX_UPLOADED_INVITATION_VIDEO_BYTES) {
+      !Number.isSafeInteger(blob.size) || blob.size < 12 || blob.size > maxBytesFor(mime)) {
     return null;
   }
 
@@ -101,15 +125,16 @@ export async function registerInvitationVideoBlob(
   }
   if (detectMediaMime(signature.subarray(0, length)) !== mime) return null;
 
+  const isMusic = mime === MUSIC_UPLOAD_MIME;
   const asset = await prisma.eventAsset.upsert({
     where: { id },
     update: {},
     create: {
       id,
       weddingId,
-      name: name.replace(/[^\w.\- ()]/g, "_").slice(0, 255) || "Invitation video",
+      name: name.replace(/[^\w.\- ()]/g, "_").slice(0, 255) || (isMusic ? "Background music" : "Invitation video"),
       mime,
-      scope: "setup",
+      scope: isMusic ? "music" : "setup",
       storageUrl: blob.url,
       data: Buffer.alloc(0),
     },
@@ -120,7 +145,7 @@ export async function registerInvitationVideoBlob(
     : null;
 }
 
-export async function readInvitationVideoBlob(
+export async function readInvitationMediaBlob(
   url: string,
   asset: { name: string; mime: string },
   rangeHeader: string | null,
@@ -128,7 +153,8 @@ export async function readInvitationVideoBlob(
   signal?: AbortSignal,
 ) {
   const token = invitationVideoBlobToken();
-  if (!token || !isInvitationVideoBlobUrl(url)) return new Response("Not found", { status: 404 });
+  const unavailable = asset.mime === MUSIC_UPLOAD_MIME ? "Music unavailable" : "Video unavailable";
+  if (!token || !isInvitationMediaBlobUrl(url)) return new Response("Not found", { status: 404 });
   const headers = new Headers({
     "Content-Type": asset.mime,
     "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(asset.name)}`,
@@ -155,13 +181,18 @@ export async function readInvitationVideoBlob(
     if (!upstream.body || upstream.status !== expectedStatus ||
         (contentRange && upstream.headers.get("Content-Range") !== contentRange)) {
       await upstream.body?.cancel();
-      return new Response("Video unavailable", { status: 502 });
+      return new Response(unavailable, { status: 502 });
     }
     if (contentRange) headers.set("Content-Range", contentRange);
     return new Response(upstream.body, { status: expectedStatus, headers });
   } catch (error) {
     return error instanceof BlobNotFoundError
       ? new Response("Not found", { status: 404 })
-      : new Response("Video unavailable", { status: 502 });
+      : new Response(unavailable, { status: 502 });
   }
 }
+
+// Kept for existing invitation-video callers and tests.
+export const authorizeInvitationVideoBlob = authorizeInvitationMediaBlob;
+export const registerInvitationVideoBlob = registerInvitationMediaBlob;
+export const readInvitationVideoBlob = readInvitationMediaBlob;

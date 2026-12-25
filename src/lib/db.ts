@@ -979,11 +979,12 @@ export async function updateWedding(
   if (updates.setup !== undefined) {
     const setup = normalizeEventSetup(updates.setup);
     applyCoupleNameUpdates(setup, updates);
-    for (const asset of [setup.card, ...setup.photos, ...setup.subEvents.map(sub => sub.card)].filter(Boolean)) {
+    for (const asset of [setup.card, ...setup.photos, ...setup.subEvents.map(sub => sub.card), setup.music?.asset ?? null].filter(Boolean)) {
       const stored = asset && await prisma.eventAsset.findFirst({ where: { id: asset.id, weddingId } });
       if (!stored || !asset) throw new Error("Upload media to this event before saving.");
       asset.name = stored.name; asset.mime = stored.mime;
     }
+    if (setup.music?.asset && setup.music.asset.mime !== "audio/mpeg") throw new Error("Background music must be an uploaded MP3 file.");
     if (setup.photos.some(photo => !photo.mime.startsWith("image/"))) throw new Error("Couple photos must be images.");
     validateSubEventDates(setup, finalStartDate, finalEndDate);
     workingSetup = setup;

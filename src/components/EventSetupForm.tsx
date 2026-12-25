@@ -25,6 +25,7 @@ import { prepareInvitationPhoto } from "@/lib/prepare-invitation-photo";
 import InvitationVideo from "@/components/invitations/InvitationVideo";
 import PhotoInvitationEditor from "@/components/invitations/PhotoInvitationEditor";
 import InvitationLibraryEditor from "@/components/invitations/InvitationLibraryEditor";
+import InvitationMusicEditor from "@/components/invitations/InvitationMusicEditor";
 import InvitationPreview from "@/components/invitations/InvitationPreview";
 import type { InvitationPreviewModel } from "@/lib/invitation-preview";
 import DateInput from "./DateInput";
@@ -228,6 +229,7 @@ export default function EventSetupForm({
   const [setup, setSetup] = useState<EventSetup>(() => ({...wedding.setup, invitationDesign:wedding.setup.invitationDesign || (wedding.eventType === "Wedding" && !wedding.setup.card ? "photo-envelope" as const : "uploaded" as const)}));
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [musicUploading, setMusicUploading] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState(false);
   const [libraryItems, setLibraryItems] = useState<InvitationLibraryItemDTO[] | null>(null);
@@ -508,6 +510,11 @@ export default function EventSetupForm({
 
   async function save(e: React.SyntheticEvent, advance = true) {
     e.preventDefault();
+    if (musicUploading) {
+      setError(true);
+      setNotice("Wait for the background music upload to finish before saving.");
+      return;
+    }
     if (!libraryItems || libraryLoading) {
       setError(true); setNotice("Load your invitation library before saving. Please try again."); return;
     }
@@ -600,7 +607,7 @@ export default function EventSetupForm({
   const invitationControls = (
     <div className="space-y-5">
       {isWedding && (
-        <fieldset disabled={busy || uploading || libraryLoading || !libraryItems} className="grid gap-3 sm:grid-cols-2">
+        <fieldset disabled={busy || uploading || musicUploading || libraryLoading || !libraryItems} className="grid gap-3 sm:grid-cols-2">
           <legend className="mb-3 text-sm font-semibold">
             Default invitation format
           </legend>
@@ -654,7 +661,7 @@ export default function EventSetupForm({
             items={libraryItems}
             clearedTargets={clearedTargets}
             onChange={handleLibraryChange}
-            busy={busy || uploading}
+            busy={busy || uploading || musicUploading}
             onUploadingChange={setUploading}
             draftDirty={hasUnsavedChanges}
             onNotice={(text, isError) => {
@@ -691,9 +698,17 @@ export default function EventSetupForm({
           onFiles={(files) => {
             void uploadPhotos(files);
           }}
-          busy={busy || uploading}
+          busy={busy || uploading || musicUploading}
         />
       )}
+
+      <InvitationMusicEditor
+        weddingId={wedding.id}
+        music={setup.music}
+        onChange={(music) => setSetup((prev) => ({ ...prev, music }))}
+        disabled={busy || uploading || musicUploading || libraryLoading || !libraryItems}
+        onUploadingChange={setMusicUploading}
+      />
 
       {setup.subEvents.map((sub, index) => {
         const ceremonyDefault = libraryItems?.find(
@@ -711,7 +726,7 @@ export default function EventSetupForm({
               <input
                 type="checkbox"
                 checked={useOverall}
-                disabled={busy || uploading || !libraryItems}
+                disabled={busy || uploading || musicUploading || !libraryItems}
                 className="h-5 w-5 accent-emerald-700"
                 onChange={(event) => {
                   if (!libraryItems) return;
@@ -827,7 +842,7 @@ export default function EventSetupForm({
       )}
       <button
         type="button"
-        disabled={busy || uploading || libraryLoading || !libraryItems}
+        disabled={busy || uploading || musicUploading || libraryLoading || !libraryItems}
         onClick={() => setPreviewOpen(true)}
         className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-700 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
       >
@@ -843,7 +858,7 @@ export default function EventSetupForm({
       open={previewOpen}
       onOpenChange={setPreviewOpen}
       hideTrigger
-      disabled={busy || uploading || libraryLoading || !libraryItems}
+      disabled={busy || uploading || musicUploading || libraryLoading || !libraryItems}
       label="Preview invitation"
     />
   );
@@ -869,13 +884,13 @@ export default function EventSetupForm({
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                disabled={busy || uploading || libraryLoading || !libraryItems}
+                disabled={busy || uploading || musicUploading || libraryLoading || !libraryItems}
                 onClick={(e) => {
                   void save(e, false);
                 }}
                 className="rounded-xl bg-rose-700 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-rose-800 disabled:opacity-50"
               >
-                {uploading ? "Uploading…" : busy ? "Saving…" : "Save invitation changes"}
+                {uploading || musicUploading ? "Uploading…" : busy ? "Saving…" : "Save invitation changes"}
               </button>
               {previewControls}
             </div>
@@ -1424,7 +1439,7 @@ export default function EventSetupForm({
               <div className="setup-save-bar flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="button"
-                  disabled={busy || uploading || libraryLoading || !libraryItems}
+                  disabled={busy || uploading || musicUploading || libraryLoading || !libraryItems}
                   onClick={(e) => {
                     void save(e, false);
                   }}
@@ -1434,15 +1449,15 @@ export default function EventSetupForm({
                 </button>
                 <button
                   type="submit"
-                  disabled={busy || uploading || libraryLoading || !libraryItems || missing.length > 0}
+                  disabled={busy || uploading || musicUploading || libraryLoading || !libraryItems || missing.length > 0}
                   className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-rose-800 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  {uploading
+                  {uploading || musicUploading
                     ? "Uploading…"
                     : busy
                     ? "Saving…"
                     : "Save details & invite contacts"}
-                  {!busy && !uploading && <ArrowRight className="h-4 w-4" />}
+                  {!busy && !uploading && !musicUploading && <ArrowRight className="h-4 w-4" />}
                 </button>
                 {previewControls}
                 {notice && (

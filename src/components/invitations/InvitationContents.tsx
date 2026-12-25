@@ -6,6 +6,7 @@ import { invitationOptions } from "@/lib/event-setup";
 import type { InvitationPreviewModel } from "@/lib/invitation-preview";
 import { RoyalInvitationHero } from "./WeddingEnvelope";
 import { InvitationPhotoGallery, PhotoInvitationDetails } from "./PhotoInvitationDetails";
+import InvitationMusicPlayer from "./InvitationMusicPlayer";
 import styles from "./WeddingEnvelope.module.css";
 
 export default function InvitationContents({ event, guestName, children, topContent }: { event: InvitationPreviewModel; guestName?: string; children?: ReactNode; topContent?: ReactNode }) {
@@ -16,6 +17,7 @@ export default function InvitationContents({ event, guestName, children, topCont
   const photoAlreadyInGallery = event.setup.invitationDesign === "photo-envelope" && Boolean(card && event.setup.photos.some(photo => photo.id === card.id));
   const showTitle = Boolean(title && (target !== "overall" || title !== event.eventTitle));
   return <article className={styles.preview}>
+    <InvitationMusicPlayer music={event.setup.music}/>
     {topContent}
     {(!event.eventType || event.eventType === "Wedding")
       ? <RoyalInvitationHero brideName={event.setup.brideName || "Bride"} groomName={event.setup.groomName || "Groom"} guestName={guestName}/>

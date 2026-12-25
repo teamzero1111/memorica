@@ -1,6 +1,6 @@
 import { prisma } from "./prisma";
 
-export type MediaScope = "setup" | "social" | "photo" | "receipt";
+export type MediaScope = "setup" | "social" | "photo" | "receipt" | "music";
 
 export const ALLOWED_MEDIA_TYPES = [
   "image/jpeg",
@@ -18,6 +18,20 @@ export const ALLOWED_IMAGE_TYPES = [
   "image/webp",
   "image/gif",
 ] as const;
+
+export const ALLOWED_AUDIO_TYPES = ["audio/mpeg"] as const;
+
+function isMp3Frame(data: Buffer): boolean {
+  if (data.length < 4 || data[0] !== 0xff) return false;
+  const first = data[1];
+  if ((first & 0xe0) !== 0xe0) return false;
+  if (((first >> 3) & 0x03) === 0x01) return false; // reserved MPEG version
+  if (((first >> 1) & 0x03) === 0x00) return false; // reserved layer (also excludes AAC ADTS)
+  const second = data[2];
+  if (((second >> 4) & 0x0f) === 0x0f) return false; // bad bitrate index
+  if (((second >> 2) & 0x03) === 0x03) return false; // reserved sample rate
+  return true;
+}
 
 const HEIF_AVIF_BRANDS = new Set([
   "heic",
@@ -100,6 +114,15 @@ export function detectMediaMime(data: Buffer): string | null {
   ) {
     return "video/webm";
   }
+  if (
+    data.length >= 10 &&
+    data.toString("ascii", 0, 3) === "ID3" &&
+    data[3] >= 2 &&
+    data[3] <= 4
+  ) {
+    return "audio/mpeg";
+  }
+  if (isMp3Frame(data)) return "audio/mpeg";
   return null;
 }
 

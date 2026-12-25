@@ -2,10 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUserFromCookies } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getWeddingAccess, mapWeddingToDTO } from "@/lib/db";
-import { isInvitationVideoBlobUrl, readInvitationVideoBlob } from "@/lib/invitation-video-blob";
+import { isInvitationMediaBlobUrl, readInvitationMediaBlob } from "@/lib/invitation-video-blob";
 import { missingEventDetails } from "@/lib/event-setup";
 import { MAX_INVITATION_VIDEO_BYTES, videoByteRange } from "@/lib/invitation-video";
 import {
+  MAX_INVITATION_MUSIC_BYTES,
+  MUSIC_UPLOAD_MIME,
+} from "@/lib/invitation-music";
+import {
+  ALLOWED_AUDIO_TYPES,
   ALLOWED_IMAGE_TYPES,
   ALLOWED_MEDIA_TYPES,
   MediaScope,
@@ -38,7 +43,7 @@ export async function upload(req: NextRequest, weddingId: string) {
 
   const scopeParam = req.nextUrl.searchParams.get("scope") || "setup";
   const scope: MediaScope =
-    scopeParam === "social" || scopeParam === "photo" || scopeParam === "receipt"
+    scopeParam === "social" || scopeParam === "photo" || scopeParam === "receipt" || scopeParam === "music"
       ? scopeParam
       : "setup";
 
@@ -47,7 +52,7 @@ export async function upload(req: NextRequest, weddingId: string) {
     return NextResponse.json({ error: "Event not found." }, { status: 404 });
   }
 
-  if (scope === "setup" || scope === "receipt") {
+  if (scope === "setup" || scope === "receipt" || scope === "music") {
     if (!access.canManage) {
       return NextResponse.json(
         { error: "Only event organizers can upload these files." },
@@ -70,6 +75,7 @@ export async function upload(req: NextRequest, weddingId: string) {
     scope === "social"
       ? "Choose a JPG, PNG, WebP or GIF photo, or an MP4/WebM video up to 4 MB."
       : scope === "photo" ? "Choose a JPG, PNG, WebP or GIF photo under 20 MB."
+      : scope === "music" ? "Choose an MP3 file up to 20 MB."
       : "Choose a JPG, PNG, WebP, GIF or PDF up to 20 MB, or an MP4/WebM video up to 4 MB.";
 
   try {
@@ -78,6 +84,7 @@ export async function upload(req: NextRequest, weddingId: string) {
     const allowed: readonly string[] =
       scope === "photo" ? ALLOWED_IMAGE_TYPES : scope === "social"
         ? ALLOWED_MEDIA_TYPES.filter(mime => mime !== "application/pdf")
+        : scope === "music" ? ALLOWED_AUDIO_TYPES
         : ALLOWED_MEDIA_TYPES;
 
     if (!isUploadedFile(file) || !file.size) {
@@ -119,6 +126,9 @@ export async function upload(req: NextRequest, weddingId: string) {
     }
     if (detectedMime.startsWith("video/") && data.length > MAX_INVITATION_VIDEO_BYTES) {
       return NextResponse.json({ error: "Videos must be 4 MB or smaller. Export a smaller MP4 and try again." }, { status: 413 });
+    }
+    if (detectedMime === MUSIC_UPLOAD_MIME && data.length > MAX_INVITATION_MUSIC_BYTES) {
+      return NextResponse.json({ error: "MP3 files over 4 MB cannot use this upload path. Try again from the Background music section." }, { status: 413 });
     }
 
     const rawName =
@@ -184,6 +194,7 @@ export async function read(id: string, req?: NextRequest, headOnly = false) {
       wedding.setup.card?.id === id ||
       wedding.setup.photos.some((p) => p.id === id) ||
       wedding.setup.subEvents.some((sub) => sub.card?.id === id) ||
+      wedding.setup.music?.asset?.id === id ||
       Boolean(
         await prisma.invitationCard.findFirst({
           where: { weddingId: asset.weddingId, assetId: id },
@@ -195,8 +206,8 @@ export async function read(id: string, req?: NextRequest, headOnly = false) {
     }
   }
 
-  if (isInvitationVideoBlobUrl(asset.storageUrl)) {
-    return readInvitationVideoBlob(
+  if (isInvitationMediaBlobUrl(asset.storageUrl)) {
+    return readInvitationMediaBlob(
       asset.storageUrl, asset, headOnly ? null : req?.headers.get("range") ?? null, headOnly, req?.signal
     );
   }
@@ -204,7 +215,7 @@ export async function read(id: string, req?: NextRequest, headOnly = false) {
   const bytes = await readStoredMediaBytes(asset);
   if (!bytes) return new NextResponse("Not found", { status: 404 });
 
-  if (asset.mime.startsWith("video/") || asset.mime === "application/pdf") {
+  if (asset.mime.startsWith("video/") || asset.mime === MUSIC_UPLOAD_MIME || asset.mime === "application/pdf") {
     const headers = new Headers({
       "Content-Type": asset.mime,
       "X-Content-Type-Options": "nosniff",

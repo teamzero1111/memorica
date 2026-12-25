@@ -110,6 +110,10 @@ function makeUploadRequest(weddingId, bytes, fileName, claimedMime, scope) {
     const mp4Bytes = Buffer.from([
       0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
     ]);
+    const mp3Bytes = Buffer.from([
+      0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xfb,
+      0x50, 0x00,
+    ]);
     const heicBytes = Buffer.from([
       0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63,
     ]);
@@ -119,6 +123,7 @@ function makeUploadRequest(weddingId, bytes, fileName, claimedMime, scope) {
     assert.equal(detectMediaMime(jpgBytes), "image/jpeg");
     assert.equal(detectMediaMime(pdfWithBom), "application/pdf");
     assert.equal(detectMediaMime(mp4Bytes), "video/mp4");
+    assert.equal(detectMediaMime(mp3Bytes), "audio/mpeg");
     assert.equal(isHeifOrAvif(heicBytes), true);
     assert.equal(detectMediaMime(heicBytes), null);
     assert.equal(detectMediaMime(svgSpoof), null);
@@ -248,11 +253,24 @@ function makeUploadRequest(weddingId, bytes, fileName, claimedMime, scope) {
     assert.equal(detectMediaMime(movBytes), null);
     assert.equal((await upload(makeUploadRequest(wedding.id, movBytes, "invite.mov", "video/quicktime"), wedding.id)).status, 400);
 
+    // Background music: MP3 only, private until attached, 4 MiB multipart limit.
+    const musicRes = await upload(makeUploadRequest(wedding.id, mp3Bytes, "sangeet.mp3", "audio/mpeg", "music"), wedding.id);
+    assert.equal(musicRes.status, 201);
+    const music = (await musicRes.json()).asset;
+    assert.equal(music.mime, "audio/mpeg");
+    assert.equal(music.name, "sangeet.mp3");
+    assert.equal((await upload(makeUploadRequest(wedding.id, jpgBytes, "not-music.jpg", "image/jpeg", "music"), wedding.id)).status, 400);
+    const oversizedMusic = Buffer.alloc(4 * 1024 * 1024 + 1);
+    mp3Bytes.copy(oversizedMusic);
+    assert.equal((await upload(makeUploadRequest(wedding.id, oversizedMusic, "big.mp3", "audio/mpeg", "music"), wedding.id)).status, 413);
+
     const request = range => new NextRequest(`http://localhost:3000/api/media/${video.id}`, { headers: range ? { Range: range } : {} });
     activeAuthUser = null;
     assert.equal((await read(video.id, request("bytes=0-1"))).status, 404, "Ranges cannot bypass unpublished media access");
+    assert.equal((await read(music.id, request("bytes=0-1"))).status, 404, "Unpublished music stays private");
     await updateWedding(wedding.id, owner.id, { setup: {
       ...wedding.setup, groomName: "Aarav", brideName: "Diya", card: video,
+      music: { source: "upload", trackId: null, asset: music, startSeconds: 0, clipSeconds: 10, loop: true },
       subEvents: [{ id: "ceremony", name: "Ceremony", from: "2026-12-01T12:00", to: "2026-12-01T13:00", remarks: "", useOverallInvitation: false, card: ceremonyVideo }],
     } });
 
@@ -280,6 +298,20 @@ function makeUploadRequest(weddingId, bytes, fileName, claimedMime, scope) {
     assert.equal((await read(ceremonyVideo.id)).headers.get("content-type"), "video/webm");
     const hidden = await prisma.eventAsset.create({ data: { weddingId: wedding.id, name: "private.mp4", mime: "video/mp4", scope: "social", data: mp4Bytes } });
     assert.equal((await read(hidden.id, request("bytes=0-1"))).status, 404, "Private media stays private for range requests");
+
+    // Attached background music streams inline with byte ranges for guests.
+    const wholeMusic = await read(music.id, request());
+    assert.equal(wholeMusic.status, 200);
+    assert.equal(wholeMusic.headers.get("content-type"), "audio/mpeg");
+    assert.equal(wholeMusic.headers.get("accept-ranges"), "bytes");
+    assert.deepEqual(Buffer.from(await wholeMusic.arrayBuffer()), mp3Bytes);
+    const musicRange = await read(music.id, request("bytes=0-3"));
+    assert.equal(musicRange.status, 206);
+    assert.equal(musicRange.headers.get("content-range"), `bytes 0-3/${mp3Bytes.length}`);
+    assert.deepEqual(Buffer.from(await musicRange.arrayBuffer()), mp3Bytes.subarray(0, 4));
+    const musicHead = await read(music.id, request(), true);
+    assert.equal(musicHead.status, 200);
+    assert.equal(musicHead.headers.get("content-length"), String(mp3Bytes.length));
 
     // 13. Existing large PDFs stream inline, with the same publication and privacy guards.
     activeAuthUser = { id: owner.id };
@@ -313,7 +345,7 @@ function makeUploadRequest(weddingId, bytes, fileName, claimedMime, scope) {
     assert.equal((await read(privatePdf.id, pdfRequest(), true)).status, 404);
 
     console.log(
-      "Media upload tests passed (validated uploads, public video/PDF streaming, large PDFs, byte ranges/HEAD, unpublished and private media access)"
+      "Media upload tests passed (validated uploads, public video/music/PDF streaming, large PDFs, byte ranges/HEAD, unpublished and private media access)"
     );
   } finally {
     await prisma.$disconnect();
