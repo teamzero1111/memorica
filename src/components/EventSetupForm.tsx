@@ -347,7 +347,7 @@ export default function EventSetupForm({
       shortTitle: "Invitation",
       title: "Your invitation",
       summary: invitationDone
-        ? "Overall invitation and ceremony choices ready"
+        ? `Overall invitation and ceremony choices ready${setup.music ? " · Background music added" : ""}`
         : "Create from photos or upload your existing invitation",
       done: invitationDone,
       optional: false,
@@ -638,6 +638,14 @@ export default function EventSetupForm({
         </fieldset>
       )}
 
+      <InvitationMusicEditor
+        weddingId={wedding.id}
+        music={setup.music}
+        onChange={(music) => setSetup((prev) => ({ ...prev, music }))}
+        disabled={busy || uploading || musicUploading || libraryLoading || !libraryItems}
+        onUploadingChange={setMusicUploading}
+      />
+
       {libraryError && !libraryItems ? (
         <div role="alert" className="space-y-2 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           <p>{libraryError}</p>
@@ -701,14 +709,6 @@ export default function EventSetupForm({
           busy={busy || uploading || musicUploading}
         />
       )}
-
-      <InvitationMusicEditor
-        weddingId={wedding.id}
-        music={setup.music}
-        onChange={(music) => setSetup((prev) => ({ ...prev, music }))}
-        disabled={busy || uploading || musicUploading || libraryLoading || !libraryItems}
-        onUploadingChange={setMusicUploading}
-      />
 
       {setup.subEvents.map((sub, index) => {
         const ceremonyDefault = libraryItems?.find(
