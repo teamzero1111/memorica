@@ -58,7 +58,6 @@ export default function InvitationMusicEditor({
   variant?: "panel" | "inline";
 }) {
   const { user } = useAuth();
-  const [choosing, setChoosing] = useState(() => !music);
   const [tab, setTab] = useState<"library" | "upload">("library");
   const [clipPlaying, setClipPlaying] = useState(false);
   const [durations, setDurations] = useState<Record<string, number>>({});
@@ -82,15 +81,10 @@ export default function InvitationMusicEditor({
   const wholeSeconds = hasKnownDuration ? Math.max(1, Math.floor(selectedDuration as number)) : 0;
 
   useEffect(() => {
-    if (!music) setChoosing(true);
-  }, [music]);
-
-  useEffect(() => {
     const audio = clipAudio.current;
     audio?.pause();
     setClipPlaying(false);
   }, [
-    choosing,
     music?.source,
     music?.trackId,
     music?.asset?.id,
@@ -210,7 +204,6 @@ export default function InvitationMusicEditor({
       clipSeconds: Math.max(1, Math.min(30, whole)),
       loop: true,
     });
-    setChoosing(false);
     setError("");
   }
 
@@ -317,7 +310,6 @@ export default function InvitationMusicEditor({
         clipSeconds: Math.max(1, Math.min(30, Math.floor(duration))),
         loop: true,
       });
-      setChoosing(false);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not upload this MP3. Try again.");
@@ -346,12 +338,6 @@ export default function InvitationMusicEditor({
       onChange({ ...music, startSeconds, clipSeconds });
     }
     setClipPlaying(false);
-  }
-
-  function openChooser(source: "library" | "upload") {
-    setTab(source);
-    setChoosing(true);
-    setError("");
   }
 
   const startMax = music && hasKnownDuration
@@ -401,6 +387,122 @@ export default function InvitationMusicEditor({
         </p>
       )}
 
+      <div className="space-y-3">
+        <div role="tablist" aria-label="Background music source" className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            role="tab"
+            id={`music-tab-library-${weddingId}`}
+            aria-selected={tab === "library"}
+            aria-controls={`music-panel-${weddingId}`}
+            disabled={locked}
+            onClick={() => {
+              setTab("library");
+              setError("");
+            }}
+            className={`min-h-11 rounded-xl border px-3 text-xs font-semibold transition disabled:opacity-50 ${
+              tab === "library"
+                ? "border-emerald-700 bg-emerald-800 text-white"
+                : "border-stone-200 bg-white text-stone-700 hover:border-emerald-300"
+            }`}
+          >
+            Choose a song
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id={`music-tab-upload-${weddingId}`}
+            aria-selected={tab === "upload"}
+            aria-controls={`music-panel-${weddingId}`}
+            disabled={locked}
+            onClick={() => {
+              setTab("upload");
+              setError("");
+            }}
+            className={`min-h-11 rounded-xl border px-3 text-xs font-semibold transition disabled:opacity-50 ${
+              tab === "upload"
+                ? "border-emerald-700 bg-emerald-800 text-white"
+                : "border-stone-200 bg-white text-stone-700 hover:border-emerald-300"
+            }`}
+          >
+            Upload MP3
+          </button>
+        </div>
+
+        <div
+          role="tabpanel"
+          id={`music-panel-${weddingId}`}
+          aria-labelledby={`music-tab-${tab}-${weddingId}`}
+          className="space-y-3"
+        >
+          {tab === "library" ? (
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-stone-700">
+                Song
+                <select
+                  aria-label="Choose a background song"
+                  value={music?.source === "library" ? music.trackId || "" : ""}
+                  disabled={locked}
+                  onChange={(event) => {
+                    const track = builtinMusicTrack(event.target.value);
+                    if (track) chooseTrack(track);
+                  }}
+                  className="mt-1 min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-base sm:text-sm disabled:opacity-60"
+                >
+                  <option value="" disabled>Choose a song from the library…</option>
+                  {BUILTIN_MUSIC_TRACKS.map((track) => (
+                    <option key={track.id} value={track.id}>
+                      {track.title} · {track.mood} · {formatMusicTime(track.durationSeconds)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="text-[11px] text-stone-500">
+                {BUILTIN_MUSIC_TRACKS.length} songs in the library. Pick one to preview and choose the
+                section guests hear, or switch to Upload MP3 for your own song.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <label
+                className={`flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-emerald-300 bg-white p-4 text-sm font-semibold text-emerald-900 ${
+                  locked ? "cursor-not-allowed opacity-60" : "hover:bg-emerald-50/50"
+                }`}
+              >
+                {uploading ? (
+                  <Loader2 size={20} className="shrink-0 animate-spin" />
+                ) : (
+                  <Upload size={20} className="shrink-0" />
+                )}
+                <span className="min-w-0">
+                  <span className="block truncate">
+                    {uploading ? uploadLabel || "Uploading MP3…" : "Choose an MP3 file"}
+                  </span>
+                  <small className="mt-0.5 block font-normal text-stone-500">
+                    MP3 only · up to 20 MB
+                  </small>
+                </span>
+                <input
+                  type="file"
+                  accept={MUSIC_FILE_ACCEPT}
+                  disabled={locked}
+                  className="sr-only"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] || null;
+                    event.target.value = "";
+                    if (file) void uploadMusic(file);
+                  }}
+                />
+              </label>
+              <p className="text-[11px] leading-relaxed text-stone-500">
+                MP3 files over 4 MB upload privately straight from your device. After uploading, choose
+                the section that plays and whether it loops.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+
       {music && selected && bounds && (
         <div className="space-y-4 rounded-2xl border border-emerald-300 bg-white p-3.5 sm:p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -431,17 +533,8 @@ export default function InvitationMusicEditor({
               <button
                 type="button"
                 disabled={locked}
-                onClick={() => openChooser(music.source)}
-                className="min-h-11 rounded-xl border border-stone-300 bg-white px-3.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
-              >
-                Change
-              </button>
-              <button
-                type="button"
-                disabled={locked}
                 onClick={() => {
                   onChange(null);
-                  setChoosing(true);
                   setError("");
                 }}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
@@ -527,142 +620,6 @@ export default function InvitationMusicEditor({
               Reading the MP3 length so you can choose the section…
             </p>
           )}
-        </div>
-      )}
-
-      {(!music || choosing) && (
-        <div className="space-y-3">
-          {music && (
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-stone-700">
-                {tab === "library" ? "Choose a song from the library" : "Upload your own MP3"}
-              </p>
-              <button
-                type="button"
-                disabled={locked}
-                onClick={() => {
-                  setChoosing(false);
-                  setError("");
-                }}
-                className="min-h-11 rounded-xl border border-stone-300 bg-white px-3.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-          <div role="tablist" aria-label="Background music source" className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              role="tab"
-              id={`music-tab-library-${weddingId}`}
-              aria-selected={tab === "library"}
-              aria-controls={`music-panel-${weddingId}`}
-              disabled={locked}
-              onClick={() => {
-                setTab("library");
-                setError("");
-              }}
-              className={`min-h-11 rounded-xl border px-3 text-xs font-semibold transition disabled:opacity-50 ${
-                tab === "library"
-                  ? "border-emerald-700 bg-emerald-800 text-white"
-                  : "border-stone-200 bg-white text-stone-700 hover:border-emerald-300"
-              }`}
-            >
-              Choose a song
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id={`music-tab-upload-${weddingId}`}
-              aria-selected={tab === "upload"}
-              aria-controls={`music-panel-${weddingId}`}
-              disabled={locked}
-              onClick={() => {
-                setTab("upload");
-                setError("");
-              }}
-              className={`min-h-11 rounded-xl border px-3 text-xs font-semibold transition disabled:opacity-50 ${
-                tab === "upload"
-                  ? "border-emerald-700 bg-emerald-800 text-white"
-                  : "border-stone-200 bg-white text-stone-700 hover:border-emerald-300"
-              }`}
-            >
-              Upload MP3
-            </button>
-          </div>
-
-          <div
-            role="tabpanel"
-            id={`music-panel-${weddingId}`}
-            aria-labelledby={`music-tab-${tab}-${weddingId}`}
-            className="space-y-3"
-          >
-            {tab === "library" ? (
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-stone-700">
-                  Song
-                  <select
-                    aria-label="Choose a background song"
-                    value={music?.source === "library" ? music.trackId || "" : ""}
-                    disabled={locked}
-                    onChange={(event) => {
-                      const track = builtinMusicTrack(event.target.value);
-                      if (track) chooseTrack(track);
-                    }}
-                    className="mt-1 min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-base sm:text-sm disabled:opacity-60"
-                  >
-                    <option value="" disabled>Choose a song from the library…</option>
-                    {BUILTIN_MUSIC_TRACKS.map((track) => (
-                      <option key={track.id} value={track.id}>
-                        {track.title} · {track.mood} · {formatMusicTime(track.durationSeconds)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p className="text-[11px] text-stone-500">
-                  {BUILTIN_MUSIC_TRACKS.length} songs in the library. Pick one to preview and choose the
-                  section guests hear, or switch to Upload MP3 for your own song.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <label
-                  className={`flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-emerald-300 bg-white p-4 text-sm font-semibold text-emerald-900 ${
-                    locked ? "cursor-not-allowed opacity-60" : "hover:bg-emerald-50/50"
-                  }`}
-                >
-                  {uploading ? (
-                    <Loader2 size={20} className="shrink-0 animate-spin" />
-                  ) : (
-                    <Upload size={20} className="shrink-0" />
-                  )}
-                  <span className="min-w-0">
-                    <span className="block truncate">
-                      {uploading ? uploadLabel || "Uploading MP3…" : "Choose an MP3 file"}
-                    </span>
-                    <small className="mt-0.5 block font-normal text-stone-500">
-                      MP3 only · up to 20 MB
-                    </small>
-                  </span>
-                  <input
-                    type="file"
-                    accept={MUSIC_FILE_ACCEPT}
-                    disabled={locked}
-                    className="sr-only"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0] || null;
-                      event.target.value = "";
-                      if (file) void uploadMusic(file);
-                    }}
-                  />
-                </label>
-                <p className="text-[11px] leading-relaxed text-stone-500">
-                  MP3 files over 4 MB upload privately straight from your device. After uploading, choose
-                  the section that plays and whether it loops.
-                </p>
-              </div>
-            )}
-          </div>
         </div>
       )}
 

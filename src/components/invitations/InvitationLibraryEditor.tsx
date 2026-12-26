@@ -495,7 +495,7 @@ export default function InvitationLibraryEditor({
             />
           </label>
           <p className="text-[11px] text-stone-500">JPG, PNG, WebP, GIF or PDF up to 20 MB. MP4 or WebM video up to 20 MB.</p>
-          {musicEditor}
+          {newFile && musicEditor}
           {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">{error}</p>}
           <div className="flex flex-wrap gap-2">
             <button
@@ -519,7 +519,7 @@ export default function InvitationLibraryEditor({
         </div>
       )}
 
-      {!adding && musicEditor}
+      {!adding && items.length > 0 && musicEditor}
 
       {items.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-xs text-stone-600">
