@@ -1420,7 +1420,7 @@ export default function CelebrationSocialHub({
                     </div>
                   )}
 
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex w-full min-w-0 items-center gap-2.5">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-100 font-serif text-[11px] font-bold text-rose-800 overflow-hidden">
                       {user?.avatarUrl ? (
                         <img src={user.avatarUrl} alt={user.name} className="h-full w-full object-cover" />
@@ -1432,6 +1432,7 @@ export default function CelebrationSocialHub({
                       type="text"
                       placeholder="Write a comment..."
                       aria-label="Write a comment"
+                      maxLength={1000}
                       value={commentDrafts[post.id] || ""}
                       onChange={(e) =>
                         setCommentDrafts((prev) => ({
@@ -1445,12 +1446,12 @@ export default function CelebrationSocialHub({
                           void handleComment(post.id);
                         }
                       }}
-                      className="flex-1 min-h-11 rounded-full border border-stone-200 bg-stone-50 px-4 py-2 text-sm transition focus:border-rose-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-100"
+                      className="min-w-0 flex-1 min-h-11 rounded-full border border-stone-200 bg-stone-50 px-4 py-2 text-sm transition focus:border-rose-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-100"
                     />
                     <button
                       type="button"
                       onClick={() => handleComment(post.id)}
-                      className="min-h-11 shrink-0 rounded-full bg-stone-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-stone-800 active:scale-95"
+                      className="min-h-11 shrink-0 whitespace-nowrap rounded-full bg-stone-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-stone-800 active:scale-95"
                     >
                       Comment
                     </button>

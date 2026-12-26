@@ -496,6 +496,12 @@ function createHarness({ fetchImpl, reduceMotion = false }) {
       (node) => node.type === "input" && node.props["aria-label"] === "Write a comment"
     )[0];
     assert.ok(commentInput, "Clicking the count reveals the comments composer");
+    assert.match(commentInput.props.className, /min-w-0/, "Composer input can shrink on narrow screens");
+    assert.match(
+      find((node) => node.type === "button" && node.props.children === "Comment")[0].props.className,
+      /shrink-0/,
+      "Comment button stays intact beside the shrinking input"
+    );
     commentInput.props.onChange({ target: { value: "Congratulations!" } });
     await engagementHarness.resolvePending();
     engagementHarness.button("Comment").props.onClick();
