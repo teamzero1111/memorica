@@ -76,58 +76,6 @@ export function InvitationMusicProvider({
     setPlaying(false);
     setBlocked(false);
     setFailed(false);
-    if (!opened || !src) return;
-
-    let cancelled = false;
-    const begin = () => {
-      if (cancelled) return;
-      const config = { startSeconds, clipSeconds };
-      seekWithin(audio, musicWindow(config, knownDuration(audio)).start);
-      const attempt = audio.play();
-      if (attempt) {
-        attempt
-          .then(() => {
-            if (!cancelled) {
-              setPlaying(true);
-              setBlocked(false);
-            }
-          })
-          .catch(() => {
-            if (!cancelled) {
-              setPlaying(false);
-              setBlocked(true);
-            }
-          });
-      }
-    };
-    const fail = () => {
-      if (cancelled) return;
-      setPlaying(false);
-      setBlocked(false);
-      setFailed(true);
-    };
-
-    if (audio.readyState >= 1) {
-      begin();
-    } else {
-      audio.addEventListener("loadedmetadata", begin, { once: true });
-      audio.addEventListener("error", fail, { once: true });
-      try {
-        audio.load();
-      } catch {
-        // The error listener surfaces load failures.
-      }
-      return () => {
-        cancelled = true;
-        audio.removeEventListener("loadedmetadata", begin);
-        audio.removeEventListener("error", fail);
-        audio.pause();
-      };
-    }
-    return () => {
-      cancelled = true;
-      audio.pause();
-    };
   }, [opened, src, startSeconds, clipSeconds, loop]);
 
   useEffect(() => {
