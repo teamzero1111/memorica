@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Clock, Loader2, Music, Pause, Play, Trash2, Upload } from "lucide-react";
+import { Loader2, Music, Pause, Play, Trash2, Upload } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import type { EventMedia } from "@/lib/event-setup";
 import {
@@ -48,31 +48,28 @@ export default function InvitationMusicEditor({
   onChange,
   disabled = false,
   onUploadingChange,
+  variant = "panel",
 }: {
   weddingId: string;
   music: InvitationMusic | null;
   onChange: (music: InvitationMusic | null) => void;
   disabled?: boolean;
   onUploadingChange?: (uploading: boolean) => void;
+  variant?: "panel" | "inline";
 }) {
   const { user } = useAuth();
   const [choosing, setChoosing] = useState(() => !music);
   const [tab, setTab] = useState<"library" | "upload">("library");
-  const [sampleTrackId, setSampleTrackId] = useState<string | null>(null);
-  const [sampleAttempt, setSampleAttempt] = useState(0);
-  const [samplePlaying, setSamplePlaying] = useState(false);
-  const [sampleFailed, setSampleFailed] = useState(false);
   const [clipPlaying, setClipPlaying] = useState(false);
   const [durations, setDurations] = useState<Record<string, number>>({});
   const [uploading, setUploading] = useState(false);
   const [uploadLabel, setUploadLabel] = useState("");
   const [error, setError] = useState("");
-  const sampleAudio = useRef<HTMLAudioElement>(null);
   const clipAudio = useRef<HTMLAudioElement>(null);
   const clipBoundary = useRef<() => void>(() => {});
+  const inline = variant === "inline";
 
   const locked = disabled || uploading;
-  const sampleTrack = builtinMusicTrack(sampleTrackId);
   const selected = invitationMusicSource(music);
   const selectedSrc = selected?.src || "";
   const selectedDuration = selectedSrc
@@ -87,47 +84,6 @@ export default function InvitationMusicEditor({
   useEffect(() => {
     if (!music) setChoosing(true);
   }, [music]);
-
-  useEffect(() => {
-    if (choosing && tab === "library") return;
-    const audio = sampleAudio.current;
-    audio?.pause();
-    setSamplePlaying(false);
-    setSampleFailed(false);
-    setSampleTrackId(null);
-    setSampleAttempt(0);
-  }, [choosing, tab]);
-
-  useEffect(() => {
-    if (!sampleTrackId) return;
-    const audio = sampleAudio.current;
-    if (!audio) return;
-    let cancelled = false;
-    setSamplePlaying(false);
-    setSampleFailed(false);
-    try {
-      audio.currentTime = 0;
-    } catch {
-      // Playback below can begin once metadata is ready.
-    }
-    const attempt = audio.play();
-    if (attempt) {
-      attempt
-        .then(() => {
-          if (!cancelled) setSamplePlaying(true);
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setSamplePlaying(false);
-            setSampleFailed(true);
-          }
-        });
-    }
-    return () => {
-      cancelled = true;
-      audio.pause();
-    };
-  }, [sampleTrackId, sampleAttempt]);
 
   useEffect(() => {
     const audio = clipAudio.current;
@@ -165,7 +121,6 @@ export default function InvitationMusicEditor({
 
   useEffect(
     () => () => {
-      sampleAudio.current?.pause();
       clipAudio.current?.pause();
     },
     [],
@@ -241,30 +196,6 @@ export default function InvitationMusicEditor({
       setClipPlaying(false);
       setError("Your browser could not preview this music. Tap preview again.");
     }
-  }
-
-  function toggleSample(track: BuiltinMusicTrack) {
-    if (locked) return;
-    setError("");
-    const audio = sampleAudio.current;
-    if (sampleTrackId === track.id && !sampleFailed) {
-      if (samplePlaying) {
-        audio?.pause();
-        return;
-      }
-      const attempt = audio?.play();
-      if (attempt) {
-        attempt
-          .then(() => setSamplePlaying(true))
-          .catch(() => {
-            setSamplePlaying(false);
-            setSampleFailed(true);
-          });
-      }
-      return;
-    }
-    setSampleTrackId(track.id);
-    setSampleAttempt((value) => value + 1);
   }
 
   function chooseTrack(track: BuiltinMusicTrack) {
@@ -434,19 +365,35 @@ export default function InvitationMusicEditor({
   return (
     <section
       aria-label="Background music"
-      className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/30 p-4 sm:p-5"
+      className={
+        inline
+          ? "space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3.5"
+          : "space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/30 p-4 sm:p-5"
+      }
     >
-      <div className="flex items-center gap-2.5">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-800 text-white">
-          <Music size={17} />
-        </span>
-        <div className="min-w-0">
-          <h3 className="font-serif text-xl text-emerald-950">Background music</h3>
-          <p className="text-xs text-stone-600">
-            Optional · Pick a song or upload an MP3, then choose which section guests hear.
+      {inline ? (
+        <div className="flex items-center gap-2">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-800 text-white">
+            <Music size={14} />
+          </span>
+          <p className="text-xs font-semibold text-emerald-950">
+            Background music{" "}
+            <span className="font-normal text-stone-500">· optional, plays while guests view the invitation</span>
           </p>
         </div>
-      </div>
+      ) : (
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-800 text-white">
+            <Music size={17} />
+          </span>
+          <div className="min-w-0">
+            <h3 className="font-serif text-xl text-emerald-950">Background music</h3>
+            <p className="text-xs text-stone-600">
+              Optional · Pick a song or upload an MP3, then choose which section guests hear.
+            </p>
+          </div>
+        </div>
+      )}
 
       {error && (
         <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
@@ -651,49 +598,32 @@ export default function InvitationMusicEditor({
             className="space-y-3"
           >
             {tab === "library" ? (
-              <ul className="grid gap-2.5">
-                {BUILTIN_MUSIC_TRACKS.map((track) => {
-                  const isSample = sampleTrackId === track.id;
-                  const isPlaying = isSample && samplePlaying;
-                  const duration = durations[track.file] ?? track.durationSeconds;
-                  return (
-                    <li
-                      key={track.id}
-                      className={`flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3 ${
-                        isSample ? "border-emerald-400 ring-1 ring-emerald-200" : "border-stone-200"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        disabled={locked}
-                        onClick={() => toggleSample(track)}
-                        aria-label={isPlaying ? `Pause preview of ${track.title}` : `Preview ${track.title}`}
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-800 text-white hover:bg-emerald-900 disabled:opacity-50"
-                      >
-                        {isPlaying ? <Pause size={16} /> : <Play size={16} className="translate-x-[1px]" />}
-                      </button>
-                      <div className="min-w-0 flex-1">
-                        <p className="break-words text-sm font-semibold text-emerald-950">{track.title}</p>
-                        <p className="mt-0.5 text-xs text-stone-600">{track.mood}</p>
-                        <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-800">
-                          <Clock size={12} />
-                          {formatMusicTime(duration)}
-                          {isSample && sampleFailed ? " · Preview unavailable" : ""}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={locked}
-                        onClick={() => chooseTrack(track)}
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-800 px-4 text-xs font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
-                      >
-                        <Check size={14} />
-                        Use this song
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-stone-700">
+                  Song
+                  <select
+                    aria-label="Choose a background song"
+                    value={music?.source === "library" ? music.trackId || "" : ""}
+                    disabled={locked}
+                    onChange={(event) => {
+                      const track = builtinMusicTrack(event.target.value);
+                      if (track) chooseTrack(track);
+                    }}
+                    className="mt-1 min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-base sm:text-sm disabled:opacity-60"
+                  >
+                    <option value="" disabled>Choose a song from the library…</option>
+                    {BUILTIN_MUSIC_TRACKS.map((track) => (
+                      <option key={track.id} value={track.id}>
+                        {track.title} · {track.mood} · {formatMusicTime(track.durationSeconds)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="text-[11px] text-stone-500">
+                  {BUILTIN_MUSIC_TRACKS.length} songs in the library. Pick one to preview and choose the
+                  section guests hear, or switch to Upload MP3 for your own song.
+                </p>
+              </div>
             ) : (
               <div className="space-y-2">
                 <label
@@ -761,29 +691,6 @@ export default function InvitationMusicEditor({
         />
       )}
 
-      {choosing && tab === "library" && sampleTrack && (
-        <audio
-          ref={sampleAudio}
-          src={sampleTrack.file}
-          preload="metadata"
-          onLoadedMetadata={(event) => {
-            const audio = event.currentTarget;
-            if (Number.isFinite(audio.duration) && audio.duration > 0) {
-              const file = sampleTrack.file;
-              setDurations((previous) =>
-                previous[file] === audio.duration ? previous : { ...previous, [file]: audio.duration },
-              );
-            }
-          }}
-          onPlay={() => setSamplePlaying(true)}
-          onPause={() => setSamplePlaying(false)}
-          onEnded={() => setSamplePlaying(false)}
-          onError={() => {
-            setSamplePlaying(false);
-            setSampleFailed(true);
-          }}
-        />
-      )}
     </section>
   );
 }

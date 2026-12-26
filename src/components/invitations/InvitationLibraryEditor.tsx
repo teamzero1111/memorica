@@ -22,8 +22,10 @@ import { invitationShareUrl, invitationWhatsAppUrl } from "@/lib/invitation-shar
 import { useAuth } from "@/components/AuthProvider";
 import { INVITATION_FILE_ACCEPT, isInvitationVideoFile, isInvitationVideoMime, MAX_INVITATION_VIDEO_BYTES, MAX_UPLOADED_INVITATION_VIDEO_BYTES } from "@/lib/invitation-video";
 import type { EventMedia, EventSetup } from "@/lib/event-setup";
+import type { InvitationMusic } from "@/lib/invitation-music";
 import type { InvitationLibraryItemDTO, WeddingDTO } from "@/lib/types";
 import { encodeUserHintHeader } from "@/lib/types";
+import InvitationMusicEditor from "./InvitationMusicEditor";
 
 const InvitationTemplateComposer = dynamic(() => import("./InvitationTemplateComposer"), {
   loading: () => <p role="status" className="py-3 text-sm text-stone-600">Loading invitation template…</p>,
@@ -76,6 +78,8 @@ export default function InvitationLibraryEditor({
   onNotice,
   onPreview,
   onUploadingChange,
+  onMusicChange,
+  onMusicUploadingChange,
   draftDirty = false,
 }: {
   wedding: WeddingDTO;
@@ -87,6 +91,8 @@ export default function InvitationLibraryEditor({
   onNotice: (text: string, error?: boolean) => void;
   onPreview: (key: string) => void;
   onUploadingChange: (uploading: boolean) => void;
+  onMusicChange: (music: InvitationMusic | null) => void;
+  onMusicUploadingChange: (uploading: boolean) => void;
   draftDirty?: boolean;
 }) {
   const { user } = useAuth();
@@ -376,6 +382,17 @@ export default function InvitationLibraryEditor({
   const removalEntry = removal ? items.find((item) => item.id === removal.id) : null;
   const removalCandidates = removalEntry ? candidatesFor(removalEntry) : [];
 
+  const musicEditor = (
+    <InvitationMusicEditor
+      weddingId={wedding.id}
+      music={setup.music}
+      onChange={onMusicChange}
+      disabled={disabled}
+      onUploadingChange={onMusicUploadingChange}
+      variant="inline"
+    />
+  );
+
   return (
     <section aria-label="Invitation library" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -478,6 +495,7 @@ export default function InvitationLibraryEditor({
             />
           </label>
           <p className="text-[11px] text-stone-500">JPG, PNG, WebP, GIF or PDF up to 20 MB. MP4 or WebM video up to 20 MB.</p>
+          {musicEditor}
           {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">{error}</p>}
           <div className="flex flex-wrap gap-2">
             <button
@@ -500,6 +518,8 @@ export default function InvitationLibraryEditor({
           </div>
         </div>
       )}
+
+      {!adding && musicEditor}
 
       {items.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-xs text-stone-600">

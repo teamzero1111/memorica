@@ -25,7 +25,6 @@ import { prepareInvitationPhoto } from "@/lib/prepare-invitation-photo";
 import InvitationVideo from "@/components/invitations/InvitationVideo";
 import PhotoInvitationEditor from "@/components/invitations/PhotoInvitationEditor";
 import InvitationLibraryEditor from "@/components/invitations/InvitationLibraryEditor";
-import InvitationMusicEditor from "@/components/invitations/InvitationMusicEditor";
 import InvitationPreview from "@/components/invitations/InvitationPreview";
 import type { InvitationPreviewModel } from "@/lib/invitation-preview";
 import DateInput from "./DateInput";
@@ -638,14 +637,6 @@ export default function EventSetupForm({
         </fieldset>
       )}
 
-      <InvitationMusicEditor
-        weddingId={wedding.id}
-        music={setup.music}
-        onChange={(music) => setSetup((prev) => ({ ...prev, music }))}
-        disabled={busy || uploading || musicUploading || libraryLoading || !libraryItems}
-        onUploadingChange={setMusicUploading}
-      />
-
       {libraryError && !libraryItems ? (
         <div role="alert" className="space-y-2 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           <p>{libraryError}</p>
@@ -671,6 +662,8 @@ export default function EventSetupForm({
             onChange={handleLibraryChange}
             busy={busy || uploading || musicUploading}
             onUploadingChange={setUploading}
+            onMusicChange={(music) => setSetup((prev) => ({ ...prev, music }))}
+            onMusicUploadingChange={setMusicUploading}
             draftDirty={hasUnsavedChanges}
             onNotice={(text, isError) => {
               setNotice(text);
