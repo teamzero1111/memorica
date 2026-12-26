@@ -37,7 +37,7 @@ export class WhatsAppNumberRequiredError extends Error {
  * record. The latter case backfills User.whatsappPhone (via
  * backfillUserWhatsAppPhone) so the account-level gate stops prompting.
  */
-async function viewerHasWhatsAppNumberOnFile(userId: string): Promise<boolean> {
+export async function viewerHasWhatsAppNumberOnFile(userId: string): Promise<boolean> {
   const viewer = await prisma.user.findUnique({
     where: { id: userId },
     select: { whatsappPhone: true },
@@ -249,20 +249,21 @@ export async function getSocialHubData(
   const previewGroupId = requestedGroupId && groupNames.has(requestedGroupId)
     ? requestedGroupId
     : undefined;
+  const visibleSubEvents = access.canManage ? subEvents : [];
   const [posts, pendingPosts, guestRows, photoRows] = await Promise.all([
     formatSocialPosts(weddingId, "social", userId, {
-      subEventId: options?.subEventId,
+      subEventId: access.canManage ? options?.subEventId : undefined,
       includePendingMine: true,
       viewerGroupId: access.canManage ? previewGroupId : viewerGroupId,
       groupNames: access.canManage ? groupNames : undefined,
-      subEvents,
+      subEvents: visibleSubEvents,
       ...(options?.focusPostId ? { focusPostId: options.focusPostId } : {}),
     }),
     access.canManage
       ? formatSocialPosts(weddingId, "social", userId, {
           status: "pending",
           groupNames,
-          subEvents,
+          subEvents: visibleSubEvents,
         })
       : Promise.resolve<SocialPostDTO[]>([]),
     prisma.guest.findMany({
@@ -352,9 +353,9 @@ export async function getSocialHubData(
     canAccessFamily: access.canAccessFamily,
     posts,
     pendingPosts,
-    subEvents,
+    subEvents: visibleSubEvents,
     invitationGroups: access.canManage ? groups.map((group) => ({ ...group, eligibleCount: recipientCounts.get(group.id) ?? 0 })) : [],
-    postingGroupName: viewerGroupId ? groupNames.get(viewerGroupId) ?? null : null,
+    postingGroupName: access.canManage && viewerGroupId ? groupNames.get(viewerGroupId) ?? null : null,
     needsInvitationGroup: !access.canManage && groups.length > 0 && !viewerGroupId,
     broadcast,
     attendees,

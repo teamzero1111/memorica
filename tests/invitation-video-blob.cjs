@@ -5,6 +5,7 @@ const ts = require("typescript");
 
 const mem = new Map();
 const prefix = "/memorica/invitation-videos/";
+const socialPrefix = "/memorica/social-videos/";
 let authorized;
 let metadata;
 const mock = {
@@ -43,7 +44,15 @@ function load(relative) {
   return result.exports;
 }
 
-const { authorizeInvitationVideoBlob, registerInvitationVideoBlob, isInvitationVideoBlobUrl, readInvitationVideoBlob } =
+const {
+  authorizeInvitationVideoBlob,
+  registerInvitationVideoBlob,
+  authorizeSocialVideoBlob,
+  registerSocialVideoBlob,
+  isInvitationVideoBlobUrl,
+  isInvitationMediaBlobUrl,
+  readInvitationVideoBlob,
+} =
   load("src/lib/invitation-video-blob.ts");
 const size = 20 * 1024 * 1024;
 const example = "https://demo.private.blob.vercel-storage.com";
@@ -99,7 +108,21 @@ async function main() {
   const header = await readInvitationVideoBlob(url, asset, null, true);
   assert.equal(header.headers.get("Content-Length"), String(size));
   assert.equal(header.body, null);
-  console.log("PASS: scoped upload token, verified registration, idempotent retry, and private range streaming.");
+
+  const socialSize = 6 * 1024 * 1024;
+  const socialUpload = await authorizeSocialVideoBlob(serverToken, "wedding-a", "guest-a", "video/mp4", socialSize);
+  assert.ok(socialUpload.pathname.startsWith(socialPrefix.slice(1) + "wedding-a/guest-a/"));
+  assert.equal(authorized.maximumSizeInBytes, socialSize);
+  const socialUrl = example + "/" + socialUpload.pathname;
+  metadata = { url: socialUrl, size: socialSize, pathname: socialUpload.pathname, contentType: "video/mp4" };
+  global.fetch = async () => new Response(signature, { status: 206 });
+  const socialAsset = await registerSocialVideoBlob(serverToken, "wedding-a", "guest-a", socialUpload.id, "video/mp4", "Feed.mp4");
+  assert.equal(socialAsset.id, socialUpload.id);
+  assert.equal(mem.get(socialAsset.id).scope, "social");
+  assert.equal(mem.get(socialAsset.id).socialUploaderId, "guest-a");
+  assert.ok(isInvitationMediaBlobUrl(socialUrl));
+  assert.equal(await registerSocialVideoBlob(serverToken, "wedding-a", "guest-b", socialUpload.id, "video/mp4", "Feed.mp4"), null);
+  console.log("PASS: scoped invitation and feed video upload tokens, verified registration, and private range streaming.");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; })

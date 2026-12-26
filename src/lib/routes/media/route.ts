@@ -73,7 +73,7 @@ export async function upload(req: NextRequest, weddingId: string) {
 
   const formatError =
     scope === "social"
-      ? "Choose a JPG, PNG, WebP or GIF photo, or an MP4/WebM video up to 4 MB."
+      ? "Choose a JPG, PNG, WebP or GIF photo, or an MP4/WebM video up to 20 MB."
       : scope === "photo" ? "Choose a JPG, PNG, WebP or GIF photo under 20 MB."
       : scope === "music" ? "Choose an MP3 file up to 20 MB."
       : "Choose a JPG, PNG, WebP, GIF or PDF up to 20 MB, or an MP4/WebM video up to 4 MB.";
@@ -125,7 +125,11 @@ export async function upload(req: NextRequest, weddingId: string) {
       return NextResponse.json({ error: formatError }, { status: 400 });
     }
     if (detectedMime.startsWith("video/") && data.length > MAX_INVITATION_VIDEO_BYTES) {
-      return NextResponse.json({ error: "Videos must be 4 MB or smaller. Export a smaller MP4 and try again." }, { status: 413 });
+      return NextResponse.json({
+        error: scope === "social"
+          ? "Videos over 4 MB must use private video storage. Please try again from the feed."
+          : "Videos must be 4 MB or smaller. Export a smaller MP4 and try again.",
+      }, { status: 413 });
     }
     if (detectedMime === MUSIC_UPLOAD_MIME && data.length > MAX_INVITATION_MUSIC_BYTES) {
       return NextResponse.json({ error: "MP3 files over 4 MB cannot use this upload path. Try again from the Background music section." }, { status: 413 });

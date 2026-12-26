@@ -14,8 +14,17 @@ import {
 } from "@/lib/invitation-music";
 
 const videoPathPrefix = "/memorica/invitation-videos/";
+const socialVideoPathPrefix = "/memorica/social-videos/";
 const musicPathPrefix = "/memorica/invitation-audio/";
-const assetSelect = { id: true, name: true, mime: true } as const;
+const assetSelect = {
+  id: true,
+  name: true,
+  mime: true,
+  weddingId: true,
+  storageUrl: true,
+  scope: true,
+  socialUploaderId: true,
+} as const;
 
 export type InvitationBlobMime = InvitationVideoMime | typeof MUSIC_UPLOAD_MIME;
 
@@ -23,12 +32,19 @@ export function invitationVideoBlobToken() {
   return process.env.INVITATION_VIDEO_BLOB_READ_WRITE_TOKEN;
 }
 
-function uploadPath(weddingId: string, userId: string, id: string, mime: InvitationBlobMime) {
+function uploadPath(
+  weddingId: string,
+  userId: string,
+  id: string,
+  mime: InvitationBlobMime,
+  scope: "invitation" | "social" = "invitation",
+) {
   if (mime === MUSIC_UPLOAD_MIME) {
     return `${musicPathPrefix.slice(1)}${weddingId}/${userId}/${id}/music.mp3`;
   }
   const extension = mime === "video/mp4" ? "mp4" : "webm";
-  return `${videoPathPrefix.slice(1)}${weddingId}/${userId}/${id}/video.${extension}`;
+  const prefix = scope === "social" ? socialVideoPathPrefix : videoPathPrefix;
+  return `${prefix.slice(1)}${weddingId}/${userId}/${id}/video.${extension}`;
 }
 
 function maxBytesFor(mime: InvitationBlobMime) {
@@ -53,7 +69,7 @@ function isInvitationBlobUrl(value: string | null, prefixes: readonly string[]):
 }
 
 export function isInvitationMediaBlobUrl(value: string | null): value is string {
-  return isInvitationBlobUrl(value, [videoPathPrefix, musicPathPrefix]);
+  return isInvitationBlobUrl(value, [videoPathPrefix, socialVideoPathPrefix, musicPathPrefix]);
 }
 
 export function isInvitationVideoBlobUrl(value: string | null): value is string {
@@ -67,8 +83,29 @@ export async function authorizeInvitationMediaBlob(
   mime: InvitationBlobMime,
   size: number,
 ) {
+  return authorizeMediaBlob(token, weddingId, userId, mime, size, "invitation");
+}
+
+export async function authorizeSocialVideoBlob(
+  token: string,
+  weddingId: string,
+  userId: string,
+  mime: InvitationVideoMime,
+  size: number,
+) {
+  return authorizeMediaBlob(token, weddingId, userId, mime, size, "social");
+}
+
+async function authorizeMediaBlob(
+  token: string,
+  weddingId: string,
+  userId: string,
+  mime: InvitationBlobMime,
+  size: number,
+  scope: "invitation" | "social",
+) {
   const id = randomUUID().replaceAll("-", "");
-  const pathname = uploadPath(weddingId, userId, id, mime);
+  const pathname = uploadPath(weddingId, userId, id, mime, scope);
   const clientToken = await generateClientTokenFromReadWriteToken({
     token,
     pathname,
@@ -89,7 +126,30 @@ export async function registerInvitationMediaBlob(
   mime: InvitationBlobMime,
   name: string,
 ) {
-  const pathname = uploadPath(weddingId, userId, id, mime);
+  return registerMediaBlob(token, weddingId, userId, id, mime, name, "invitation");
+}
+
+export async function registerSocialVideoBlob(
+  token: string,
+  weddingId: string,
+  userId: string,
+  id: string,
+  mime: InvitationVideoMime,
+  name: string,
+) {
+  return registerMediaBlob(token, weddingId, userId, id, mime, name, "social");
+}
+
+async function registerMediaBlob(
+  token: string,
+  weddingId: string,
+  userId: string,
+  id: string,
+  mime: InvitationBlobMime,
+  name: string,
+  scope: "invitation" | "social",
+) {
+  const pathname = uploadPath(weddingId, userId, id, mime, scope);
   const blob = await head(pathname, { token }).catch((error: unknown) => {
     if (error instanceof BlobNotFoundError) return null;
     throw error;
@@ -126,6 +186,7 @@ export async function registerInvitationMediaBlob(
   if (detectMediaMime(signature.subarray(0, length)) !== mime) return null;
 
   const isMusic = mime === MUSIC_UPLOAD_MIME;
+  const social = scope === "social";
   const asset = await prisma.eventAsset.upsert({
     where: { id },
     update: {},
@@ -134,13 +195,18 @@ export async function registerInvitationMediaBlob(
       weddingId,
       name: name.replace(/[^\w.\- ()]/g, "_").slice(0, 255) || (isMusic ? "Background music" : "Invitation video"),
       mime,
-      scope: isMusic ? "music" : "setup",
+      scope: social ? "social" : isMusic ? "music" : "setup",
+      ...(social ? { socialUploaderId: userId } : {}),
       storageUrl: blob.url,
       data: Buffer.alloc(0),
     },
     select: { ...assetSelect, weddingId: true, storageUrl: true },
   });
-  return asset.weddingId === weddingId && asset.storageUrl === blob.url && asset.mime === mime
+  return asset.weddingId === weddingId &&
+    asset.storageUrl === blob.url &&
+    asset.mime === mime &&
+    asset.scope === (social ? "social" : isMusic ? "music" : "setup") &&
+    (!social || asset.socialUploaderId === userId)
     ? { id: asset.id, name: asset.name, mime: asset.mime }
     : null;
 }

@@ -50,6 +50,7 @@ function load(file) {
     await prisma.wedding.update({ where: { id: event.id }, data: { setupDetails: JSON.stringify({
       groomName: "Test Groom", brideName: "Test Bride",
       card: { id: asset.id, name: asset.name, mime: asset.mime },
+      subEvents: [{ id: "haldi-test", name: "Haldi", from: "2027-03-03T09:00", to: "2027-03-03T12:00", remarks: "", useOverallInvitation: true }],
     }) } });
     const [family, friends] = await Promise.all(["Family", "Friends"].map(name => prisma.invitationCard.create({
       data: { weddingId: event.id, assetId: asset.id, name, linkKey: name === "Family" ? "overall" : "test-friends", isDefault: name === "Family" },
@@ -83,6 +84,14 @@ function load(file) {
     });
     const friendsFeed = await getSocialHubData(event.id, second.id, { focusPostId: post.id });
     assert.deepEqual(friendsFeed.posts.map(row => row.content), [announcement.textContent]);
+    assert.deepEqual(friendsFeed.invitationGroups, []);
+    assert.equal(friendsFeed.postingGroupName, null);
+    assert.deepEqual(friendsFeed.subEvents, []);
+    assert.deepEqual(
+      (await getSocialHubData(event.id, second.id, { subEventId: "haldi-test" })).posts.map(row => row.content),
+      friendsFeed.posts.map(row => row.content),
+      "Guests always receive the complete feed rather than a ceremony-filtered view",
+    );
     assert.deepEqual((await getSocialHubData(event.id, first.id)).posts.map(row => row.id), [post.id]);
     assert.equal((await getSocialHubData(event.id, host.id)).posts.length, 2);
     await assert.rejects(

@@ -26,6 +26,12 @@ import {
 import { useAuth } from "@/components/AuthProvider";
 import { SOCIAL_REACTIONS, formatCountdownLabel } from "@/lib/format";
 import {
+  isInvitationVideoFile,
+  isInvitationVideoMime,
+  MAX_INVITATION_VIDEO_BYTES,
+  MAX_UPLOADED_INVITATION_VIDEO_BYTES,
+} from "@/lib/invitation-video";
+import {
   ALL_INVITATION_GROUPS,
   SocialPostDTO,
   SocialReactionUserDTO,
@@ -52,7 +58,6 @@ interface HubData {
   pendingPosts?: SocialPostDTO[];
   subEvents?: { id: string; name: string }[];
   invitationGroups?: { id: string; name: string; eligibleCount: number }[];
-  postingGroupName?: string | null;
   needsInvitationGroup?: boolean;
   broadcast?: {
     templateConfigured: boolean;
@@ -110,7 +115,6 @@ export default function CelebrationSocialHub({
   const [pendingPosts, setPendingPosts] = useState<SocialPostDTO[]>([]);
   const [subEvents, setSubEvents] = useState<{ id: string; name: string }[]>([]);
   const [invitationGroups, setInvitationGroups] = useState<NonNullable<HubData["invitationGroups"]>>([]);
-  const [postingGroupName, setPostingGroupName] = useState<string | null>(null);
   const [needsInvitationGroup, setNeedsInvitationGroup] = useState(false);
   const [postGroupId, setPostGroupId] = useState("");
   const chooseAudience = canManage && invitationGroups.length > 0;
@@ -186,7 +190,6 @@ export default function CelebrationSocialHub({
     setPendingPosts(data.pendingPosts || []);
     setSubEvents(data.subEvents || []);
     setInvitationGroups(data.invitationGroups ?? []);
-    setPostingGroupName(data.postingGroupName ?? null);
     setNeedsInvitationGroup(data.needsInvitationGroup === true);
     setBroadcast(data.broadcast || null);
   }, []);
@@ -291,6 +294,63 @@ export default function CelebrationSocialHub({
 
   async function uploadMedia(file: File): Promise<{ id: string; mime: string }> {
     if (!wedding) throw new Error("Event not loaded.");
+    if (isInvitationVideoFile(file)) {
+      if (!/\.(mp4|webm)$/i.test(file.name) && !isInvitationVideoMime(file.type)) {
+        throw new Error("Choose MP4 or WebM. Export MOV/iPhone videos as MP4 with H.264 video and AAC audio.");
+      }
+      if (file.size > MAX_UPLOADED_INVITATION_VIDEO_BYTES) {
+        throw new Error("Feed videos must be 20 MB or smaller.");
+      }
+      if (file.size === 0) throw new Error("The selected video is empty. Please choose another file.");
+      const mime = isInvitationVideoMime(file.type)
+        ? file.type : /\.webm$/i.test(file.name) ? "video/webm" : "video/mp4";
+      if (file.size > MAX_INVITATION_VIDEO_BYTES) {
+        const endpoint = `/api/weddings/${wedding.id}/social-video`;
+        const authorization = await fetch(endpoint, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mime, size: file.size }),
+        });
+        const credentials = await authorization.json().catch(() => null) as {
+          clientToken?: unknown;
+          pathname?: unknown;
+          id?: unknown;
+          error?: unknown;
+        } | null;
+        if (!authorization.ok ||
+            typeof credentials?.clientToken !== "string" ||
+            typeof credentials.pathname !== "string" ||
+            typeof credentials.id !== "string") {
+          throw new Error(typeof credentials?.error === "string" ? credentials.error : "Could not start the video upload.");
+        }
+        const { put } = await import("@vercel/blob/client");
+        await put(credentials.pathname, file, {
+          access: "private",
+          token: credentials.clientToken,
+          contentType: mime,
+          onUploadProgress: ({ percentage }) => setNotice(
+            percentage < 100
+              ? `Uploading video… ${Math.floor(percentage)}%`
+              : "Verifying video…"
+          ),
+        });
+        const response = await fetch(endpoint, {
+          method: "PUT",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: credentials.id, mime, name: file.name.slice(0, 255) }),
+        });
+        const result = await response.json().catch(() => null) as {
+          asset?: { id?: unknown; mime?: unknown };
+          error?: unknown;
+        } | null;
+        if (!response.ok || typeof result?.asset?.id !== "string" || !isInvitationVideoMime(result.asset.mime)) {
+          throw new Error(typeof result?.error === "string" ? result.error : "Could not add the uploaded video to the feed.");
+        }
+        return { id: result.asset.id, mime: result.asset.mime };
+      }
+    }
     const form = new FormData();
     form.append("file", file);
     const res = await fetch(`/api/weddings/${wedding.id}/media?scope=social`, {
@@ -317,6 +377,7 @@ export default function CelebrationSocialHub({
     setNotice("");
     try {
       setAttachment(await uploadMedia(file));
+      setNotice("");
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not upload attachment.");
     } finally {
@@ -627,7 +688,13 @@ export default function CelebrationSocialHub({
               href={`/invite/${slugOrId}`}
               className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
             >
-              Open Invitation &amp; RSVP
+              Open invitation
+            </Link>
+            <Link
+              href={`/invite/${slugOrId}#rsvp`}
+              className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+            >
+              Update RSVP
             </Link>
           </div>
         </div>
@@ -688,7 +755,13 @@ export default function CelebrationSocialHub({
               href={`/invite/${wedding.slug}`}
               className="rounded-xl bg-white/15 border border-white/25 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/25"
             >
-              Invitation &amp; Update RSVP
+              View invitation
+            </Link>
+            <Link
+              href={`/invite/${wedding.slug}#rsvp`}
+              className="rounded-xl bg-white/15 border border-white/25 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/25"
+            >
+              Update RSVP
             </Link>
             {canManage && (
               <Link
@@ -799,8 +872,8 @@ export default function CelebrationSocialHub({
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-sm font-bold text-stone-900">{post.authorName}</span>
-                          {post.invitationGroupName && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-900">{post.invitationGroupName}</span>}
-                          {post.subEventName && (
+                          {canManage && post.invitationGroupName && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-900">{post.invitationGroupName}</span>}
+                          {canManage && post.subEventName && (
                             <span className="rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
                               {post.subEventName}
                             </span>
@@ -990,10 +1063,8 @@ export default function CelebrationSocialHub({
           </div>
         )}
 
-        {!canManage && (needsInvitationGroup || postingGroupName) && (
-          <p className="text-sm text-stone-600">{needsInvitationGroup
-            ? "Ask the host to assign you to an invitation group before posting."
-            : <>Posting to <strong>{postingGroupName}</strong></>}</p>
+        {!canManage && needsInvitationGroup && (
+          <p className="text-sm text-stone-600">Posting isn’t available right now. Contact your host for help.</p>
         )}
 
         {canManage && (
@@ -1150,7 +1221,7 @@ export default function CelebrationSocialHub({
         </div>
       )}
 
-      {!chooseAudience && subEvents.length > 0 && (
+      {canManage && !chooseAudience && subEvents.length > 0 && (
         <div className="flex overflow-x-auto gap-1.5 pb-1 no-scrollbar" role="group" aria-label="Filter feed by celebration">
           {[
             { id: "all" as CeremonyFilter, label: "All posts" },
@@ -1232,8 +1303,8 @@ export default function CelebrationSocialHub({
                           <Megaphone className="h-3 w-3" /> Announcement
                         </span>
                       )}
-                      {post.invitationGroupName && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-900">{post.invitationGroupName}</span>}
-                      {post.subEventName && (
+                      {canManage && post.invitationGroupName && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-900">{post.invitationGroupName}</span>}
+                      {canManage && post.subEventName && (
                         <span className="rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
                           {post.subEventName}
                         </span>
