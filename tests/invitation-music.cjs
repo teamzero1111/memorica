@@ -154,6 +154,13 @@ async function main() {
   assert.deepEqual(music.musicWindow({ startSeconds: 100, clipSeconds: 10 }, 40), { start: 30, end: 40 });
   assert.deepEqual(music.musicWindow({ startSeconds: 10, clipSeconds: 15 }, null), { start: 10, end: 25 });
   assert.deepEqual(music.musicWindow({ startSeconds: 0, clipSeconds: Number.NaN }, null), { start: 0, end: 0.25 });
+
+  assert.deepEqual(music.videoMusicPosition({ startSeconds: 10, clipSeconds: 30, loop: true }, 0, 60), { position: 10, within: true });
+  assert.deepEqual(music.videoMusicPosition({ startSeconds: 10, clipSeconds: 30, loop: true }, 30, 60), { position: 10, within: true });
+  assert.deepEqual(music.videoMusicPosition({ startSeconds: 10, clipSeconds: 30, loop: true }, 45, 60), { position: 25, within: true });
+  assert.deepEqual(music.videoMusicPosition({ startSeconds: 10, clipSeconds: 30, loop: false }, 30, 60), { position: 40, within: false });
+  assert.deepEqual(music.videoMusicPosition({ startSeconds: 10, clipSeconds: 30, loop: false }, 12, 60), { position: 22, within: true });
+  assert.deepEqual(music.videoMusicPosition({ startSeconds: 10, clipSeconds: 30, loop: true }, -5, 60), { position: 10, within: true });
   assert.equal(music.formatMusicTime(0), "0:00");
   assert.equal(music.formatMusicTime(75), "1:15");
   assert.equal(music.formatMusicTime(3600), "60:00");

@@ -156,6 +156,20 @@ export function musicWindow(
   return { start, end: Math.min(known, start + clip) };
 }
 
+/** Map a video playhead position onto the configured music window so both stay in sync. */
+export function videoMusicPosition(
+  music: Pick<InvitationMusic, "startSeconds" | "clipSeconds" | "loop">,
+  videoTime: number,
+  durationSeconds?: number | null,
+): { position: number; within: boolean } {
+  const { start, end } = musicWindow(music, durationSeconds);
+  const length = Math.max(0.25, end - start);
+  const time = Math.max(0, Number.isFinite(videoTime) ? videoTime : 0);
+  if (music.loop) return { position: start + (time % length), within: true };
+  if (time >= length) return { position: end, within: false };
+  return { position: start + time, within: true };
+}
+
 export function formatMusicTime(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;

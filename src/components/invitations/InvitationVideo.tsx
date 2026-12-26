@@ -41,17 +41,29 @@ export default function InvitationVideo({ asset, autoPlay = false }: { asset: Ev
     if (!player) return;
     player.muted = false;
     setMuted(false);
-    const musicAttempt = music?.play();
+    music?.setVideoRate(player.playbackRate);
+    const musicAttempt = music?.playWithVideo(player.currentTime);
     try { await player.play(); setBlocked(false); }
     catch { setBlocked(true); }
     await musicAttempt;
+  }
+
+  function videoTimeNow() {
+    return video.current?.currentTime ?? 0;
   }
 
   return <figure className="space-y-2">
     <video key={asset.id} ref={video} src={url} controls playsInline muted={muted}
       preload={autoPlay && !opened ? "none" : "metadata"}
       autoPlay={autoPlay && opened}
-      onPlay={() => setBlocked(false)} onError={() => setFailed(true)}
+      onPlay={() => { setBlocked(false); music?.videoPlayed(videoTimeNow()); }}
+      onPause={() => music?.videoPaused()}
+      onSeeking={() => music?.videoSeeked(videoTimeNow(), Boolean(video.current && !video.current.paused))}
+      onSeeked={() => music?.videoSeeked(videoTimeNow(), Boolean(video.current && !video.current.paused))}
+      onTimeUpdate={() => music?.videoTimeUpdate(videoTimeNow(), Boolean(video.current && !video.current.paused))}
+      onEnded={() => music?.videoEnded()}
+      onRateChange={() => music?.setVideoRate(video.current?.playbackRate ?? 1)}
+      onError={() => setFailed(true)}
       onVolumeChange={() => setMuted(Boolean(video.current?.muted))}
       aria-label={`Invitation video: ${asset.name}`}
       className="max-h-[65dvh] w-full rounded-xl bg-stone-950 object-contain">
@@ -76,7 +88,14 @@ export default function InvitationVideo({ asset, autoPlay = false }: { asset: Ev
       ) : music?.source ? (
         <button
           type="button"
-          onClick={() => void music.toggle()}
+          onClick={() => {
+            if (music.playing) {
+              music.pauseMusic();
+              return;
+            }
+            music.setVideoRate(video.current?.playbackRate ?? 1);
+            void music.playWithVideo(videoTimeNow());
+          }}
           aria-label={
             music.failed
               ? `Background music unavailable: ${musicTitle}`
