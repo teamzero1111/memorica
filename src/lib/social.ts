@@ -19,11 +19,10 @@ import {
 } from "./types";
 
 const EMPTY_REACTIONS: Record<SocialReactionId, number> = {
-  heart: 0,
-  party: 0,
-  blessings: 0,
-  sparkles: 0,
+  like: 0,
 };
+
+const LEGACY_REACTION_IDS = new Set(["heart", "party", "blessings", "sparkles"]);
 
 export class WhatsAppNumberRequiredError extends Error {
   constructor() {
@@ -94,7 +93,10 @@ export async function formatSocialPosts(
         include: { author: { select: { name: true, avatarUrl: true } } },
         orderBy: { createdAt: "asc" },
       },
-      reactions: true,
+      reactions: {
+        include: { user: { select: { name: true, avatarUrl: true } } },
+        orderBy: { createdAt: "asc" },
+      },
     },
     orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
     take: 80,
@@ -114,7 +116,10 @@ export async function formatSocialPosts(
           include: { author: { select: { name: true, avatarUrl: true } } },
           orderBy: { createdAt: "asc" },
         },
-        reactions: true,
+        reactions: {
+          include: { user: { select: { name: true, avatarUrl: true } } },
+          orderBy: { createdAt: "asc" },
+        },
       },
     });
     const visible =
@@ -138,15 +143,18 @@ export async function formatSocialPosts(
   const mediaTypes = new Map(assets.map(asset => [asset.id, asset.mime]));
 
   return allRows.map((p) => {
-    const counts: Record<SocialReactionId, number> = { ...EMPTY_REACTIONS };
-    const mine: SocialReactionId[] = [];
+    const seenLikers = new Set<string>();
+    const likedBy: SocialPostDTO["likedBy"] = [];
     for (const r of p.reactions) {
-      if (VALID_SOCIAL_REACTIONS.has(r.emoji)) {
-        const key = r.emoji as SocialReactionId;
-        counts[key] += 1;
-        if (r.userId === viewerUserId) mine.push(key);
-      }
+      if (seenLikers.has(r.userId)) continue;
+      seenLikers.add(r.userId);
+      likedBy.push({ userId: r.userId, name: r.user.name, avatarUrl: r.user.avatarUrl });
     }
+    const counts: Record<SocialReactionId, number> = {
+      ...EMPTY_REACTIONS,
+      like: likedBy.length,
+    };
+    const mine: SocialReactionId[] = seenLikers.has(viewerUserId) ? ["like"] : [];
     return {
       id: p.id,
       weddingId: p.weddingId,
@@ -172,6 +180,7 @@ export async function formatSocialPosts(
       createdAt: p.createdAt.toISOString(),
       reactions: counts,
       myReactions: mine,
+      likedBy,
       comments: p.comments.map((c) => ({
         id: c.id,
         postId: c.postId,
@@ -460,6 +469,7 @@ export async function createSocialPost(params: {
     createdAt: created.createdAt.toISOString(),
     reactions: { ...EMPTY_REACTIONS },
     myReactions: [],
+    likedBy: [],
     comments: [],
   };
 }
@@ -573,7 +583,7 @@ export async function toggleSocialReaction(params: {
   userId: string;
   emoji: string;
 }): Promise<void> {
-  if (!VALID_SOCIAL_REACTIONS.has(params.emoji)) {
+  if (!VALID_SOCIAL_REACTIONS.has(params.emoji) && !LEGACY_REACTION_IDS.has(params.emoji)) {
     throw new Error("Unsupported reaction.");
   }
   const access = await getWeddingAccess(params.weddingIdOrSlug, params.userId);
@@ -605,21 +615,18 @@ export async function toggleSocialReaction(params: {
     throw new Error("Post not found.");
   }
 
-  const existing = await prisma.socialReaction.findUnique({
-    where: {
-      postId_userId_emoji: {
-        postId: post.id,
-        userId: params.userId,
-        emoji: params.emoji,
-      },
-    },
+  const existing = await prisma.socialReaction.findMany({
+    where: { postId: post.id, userId: params.userId },
+    select: { id: true },
   });
 
-  if (existing) {
-    await prisma.socialReaction.delete({ where: { id: existing.id } });
+  if (existing.length > 0) {
+    await prisma.socialReaction.deleteMany({
+      where: { postId: post.id, userId: params.userId },
+    });
   } else {
     await prisma.socialReaction.create({
-      data: { postId: post.id, userId: params.userId, emoji: params.emoji },
+      data: { postId: post.id, userId: params.userId, emoji: "heart" },
     });
   }
 }

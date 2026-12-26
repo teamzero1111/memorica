@@ -28,6 +28,7 @@ import { SOCIAL_REACTIONS, formatCountdownLabel } from "@/lib/format";
 import {
   ALL_INVITATION_GROUPS,
   SocialPostDTO,
+  SocialReactionUserDTO,
   WeddingDTO,
   encodeUserHintHeader,
   formatWeddingDateRange,
@@ -84,6 +85,12 @@ function postNotificationNotice(
 }
 
 type CeremonyFilter = "all" | "overall" | string;
+
+function likerSummary(likers: SocialReactionUserDTO[]): string {
+  const names = likers.slice(0, 2).map((liker) => liker.name);
+  if (names.length <= 1) return names[0] || "";
+  return likers.length > 2 ? names.join(", ") : `${names[0]} and ${names[1]}`;
+}
 
 export default function CelebrationSocialHub({
   slugOrId,
@@ -169,6 +176,7 @@ export default function CelebrationSocialHub({
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
+  const [likersDialog, setLikersDialog] = useState<{ postId: string; likers: SocialReactionUserDTO[] } | null>(null);
   const [notice, setNotice] = useState("");
 
   const applyHubData = useCallback((data: HubData) => {
@@ -271,6 +279,15 @@ export default function CelebrationSocialHub({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [approvalOpen, moderatingId]);
+
+  useEffect(() => {
+    if (!likersDialog) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLikersDialog(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [likersDialog]);
 
   async function uploadMedia(file: File): Promise<{ id: string; mime: string }> {
     if (!wedding) throw new Error("Event not loaded.");
@@ -412,7 +429,7 @@ export default function CelebrationSocialHub({
     }
   }
 
-  async function handleReact(postId: string, emoji: string) {
+  async function handleLike(postId: string) {
     if (!wedding) return;
     const res = await fetch(`/api/weddings/${wedding.id}/social`, {
       method: "POST",
@@ -421,7 +438,7 @@ export default function CelebrationSocialHub({
         "Content-Type": "application/json",
         ...encodeUserHintHeader(user),
       },
-      body: JSON.stringify({ action: "react", postId, emoji }),
+      body: JSON.stringify({ action: "react", postId, emoji: "like" }),
     });
     if (res.ok) {
       const data = await res.json();
@@ -855,6 +872,56 @@ export default function CelebrationSocialHub({
         </div>
       )}
 
+      {likersDialog && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`People who liked this post (${likersDialog.likers.length})`}
+          className="sheet-overlay fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-950/40 sm:p-4 backdrop-blur-sm"
+          onClick={() => setLikersDialog(null)}
+        >
+          <div
+            className="sheet-panel relative w-full max-w-sm max-h-[82dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 shadow-2xl border border-stone-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1 pr-2">
+                <h2 className="flex items-center gap-2 font-serif text-lg font-bold text-stone-900">
+                  <span aria-hidden="true" className="text-lg leading-none">{SOCIAL_REACTIONS[0].symbol}</span>
+                  Liked by
+                  <span className="rounded-full bg-rose-700 px-2 py-0.5 text-[11px] font-bold text-white tabular-nums">
+                    {likersDialog.likers.length}
+                  </span>
+                </h2>
+                <p className="text-xs text-stone-500">Everyone who liked this post.</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setLikersDialog(null)}
+                className="shrink-0 rounded-full bg-stone-100 p-2 text-stone-500 transition hover:bg-stone-200 hover:text-stone-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <ul className="space-y-1">
+              {likersDialog.likers.map((liker) => (
+                <li key={liker.userId} className="flex items-center gap-3 rounded-2xl px-2 py-2">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-rose-100 font-serif text-xs font-bold text-rose-800">
+                    {liker.avatarUrl ? (
+                      <img src={liker.avatarUrl} alt={liker.name} className="h-full w-full object-cover" />
+                    ) : (
+                      liker.name.charAt(0).toUpperCase()
+                    )}
+                  </span>
+                  <span className="min-w-0 truncate text-sm font-semibold text-stone-800">{liker.name}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
       <form
         onSubmit={handleCreatePost}
         className="rounded-3xl border border-stone-200/80 bg-white p-4 sm:p-5 shadow-[0_2px_16px_rgba(28,25,23,0.05)] space-y-3"
@@ -1127,7 +1194,12 @@ export default function CelebrationSocialHub({
         </div>
       ) : (
         <div className="space-y-4">
-          {posts.map((post) => (
+          {posts.map((post) => {
+            const likers = post.likedBy ?? [];
+            const likeCount = post.likedBy ? likers.length : post.reactions?.like ?? 0;
+            const liked = post.myReactions?.includes("like") ?? false;
+            const commentsOpen = Boolean(expandedComments[post.id]);
+            return (
             <article
               key={post.id}
               id={`post-${post.id}`}
@@ -1245,49 +1317,62 @@ export default function CelebrationSocialHub({
               {canManage && (post.kind === "announcement" || post.notificationDelivery) && <PostDeliveryStatus eventId={wedding.id} postId={post.id} initial={post.notificationDelivery} />}
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                {SOCIAL_REACTIONS.map((r) => {
-                  const count = post.reactions[r.id] || 0;
-                  const active = post.myReactions.includes(r.id);
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => handleReact(post.id, r.id)}
-                      className={`inline-flex min-h-11 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
-                        active
-                          ? "border-rose-400 bg-rose-50 text-rose-900"
-                          : "border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100"
-                      }`}
-                    >
-                      <span>{r.symbol}</span>
-                      {count > 0 && <span className="tabular-nums">{count}</span>}
-                    </button>
-                  );
-                })}
                 <button
                   type="button"
-                  aria-expanded={Boolean(expandedComments[post.id])}
-                  aria-label={`${post.comments.length} comments — ${expandedComments[post.id] ? "hide" : "show"} comments`}
+                  aria-pressed={liked}
+                  aria-label={liked ? "Unlike this post" : "Like this post"}
+                  onClick={() => void handleLike(post.id)}
+                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                    liked
+                      ? "border-rose-400 bg-rose-50 text-rose-900"
+                      : "border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100"
+                  }`}
+                >
+                  <span aria-hidden="true" className="text-sm leading-none">{SOCIAL_REACTIONS[0].symbol}</span>
+                  <span>Like</span>
+                  <span className="tabular-nums">{likeCount}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={commentsOpen}
+                  aria-label={`${post.comments.length} comment${post.comments.length === 1 ? "" : "s"} — ${commentsOpen ? "hide" : "show"} comments`}
                   onClick={() =>
                     setExpandedComments((prev) => ({
                       ...prev,
                       [post.id]: !prev[post.id],
                     }))
                   }
-                  className={`ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
-                    expandedComments[post.id]
+                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                    commentsOpen
                       ? "border-stone-900 bg-stone-900 text-white"
                       : "border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100"
                   }`}
                 >
-                  <MessageCircle className="h-3.5 w-3.5" />
+                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                   <span className="tabular-nums">{post.comments.length}</span>
-                  {expandedComments[post.id] ? "Hide" : "Comments"}
                 </button>
               </div>
 
-              {expandedComments[post.id] && (
+              {likers.length > 0 && (
+                <div className="flex items-center gap-1.5 text-xs text-stone-600">
+                  <span className="shrink-0 font-semibold text-stone-700">Liked by</span>
+                  {likers.length > 2 ? (
+                    <button
+                      type="button"
+                      onClick={() => setLikersDialog({ postId: post.id, likers })}
+                      aria-label={`Liked by ${likers.length} people — view everyone who liked this post`}
+                      className="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-lg px-0.5 text-left text-xs font-medium text-stone-600 transition hover:text-stone-900"
+                    >
+                      <span className="truncate">{likerSummary(likers)}</span>
+                      <span aria-hidden="true" className="shrink-0 text-sm font-bold leading-none text-stone-500">…</span>
+                    </button>
+                  ) : (
+                    <span className="min-w-0 truncate">{likerSummary(likers)}</span>
+                  )}
+                </div>
+              )}
+
+              {commentsOpen && (
                 <div className="space-y-3 border-t border-dashed border-stone-200 pt-3">
                   {post.comments.length === 0 ? (
                     <p className="text-xs text-stone-400">
@@ -1373,7 +1458,8 @@ export default function CelebrationSocialHub({
                 </div>
               )}
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

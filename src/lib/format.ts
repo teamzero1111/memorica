@@ -139,10 +139,7 @@ export const PHOTO_ALBUMS = [
 ] as const;
 
 export const SOCIAL_REACTIONS = [
-  { id: "heart", symbol: "❤️", label: "Love" },
-  { id: "party", symbol: "🎉", label: "Celebrate" },
-  { id: "blessings", symbol: "🙏", label: "Blessings" },
-  { id: "sparkles", symbol: "✨", label: "Sparkle" },
+  { id: "like", symbol: "❤️", label: "Like" },
 ] as const;
 
 export type SocialReactionId = (typeof SOCIAL_REACTIONS)[number]["id"];

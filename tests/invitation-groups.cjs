@@ -90,7 +90,7 @@ function load(file) {
       /Post not found/,
     );
     await assert.rejects(
-      toggleSocialReaction({ weddingIdOrSlug: event.id, postId: post.id, userId: second.id, emoji: "heart" }),
+      toggleSocialReaction({ weddingIdOrSlug: event.id, postId: post.id, userId: second.id, emoji: "like" }),
       /Post not found/,
     );
     viewer = second;

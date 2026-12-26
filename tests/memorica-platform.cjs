@@ -410,7 +410,7 @@ function loadTs(file) {
       weddingIdOrSlug: wedding.slug,
       postId: post.id,
       userId: owner.id,
-      emoji: "party",
+      emoji: "like",
     });
     // Regular guest cannot post into Close Family space
     await assert.rejects(
@@ -445,8 +445,42 @@ function loadTs(file) {
     const socialAfter = await getSocialHubData(wedding.slug, owner.id);
     assert.equal(socialAfter.posts.length, 1);
     assert.equal(socialAfter.posts[0].comments.length, 1);
-    assert.equal(socialAfter.posts[0].reactions.party, 1);
+    assert.equal(socialAfter.posts[0].reactions.like, 1);
+    assert.deepEqual(socialAfter.posts[0].likedBy.map((liker) => liker.userId), [owner.id]);
+    assert.deepEqual(socialAfter.posts[0].myReactions, ["like"]);
     assert.equal(socialAfter.photos.length, 1);
+
+    // Legacy multi-emoji reactions from one guest map to a single heart like:
+    // the count is one per person and their name appears only once.
+    await prisma.socialReaction.createMany({
+      data: ["heart", "party", "blessings", "sparkles"].map((emoji) => ({
+        postId: post.id,
+        userId: closeFamilyUser.id,
+        emoji,
+      })),
+    });
+    const legacyLikes = await getSocialHubData(wedding.slug, closeFamilyUser.id);
+    const legacyPost = legacyLikes.posts.find((row) => row.id === post.id);
+    assert.equal(legacyPost.reactions.like, 2);
+    assert.equal(legacyPost.likedBy.length, 2);
+    assert.deepEqual(
+      legacyPost.likedBy.map((liker) => liker.userId).sort(),
+      [owner.id, closeFamilyUser.id].sort(),
+    );
+    assert.deepEqual(legacyPost.myReactions, ["like"]);
+    await toggleSocialReaction({
+      weddingIdOrSlug: wedding.slug,
+      postId: post.id,
+      userId: closeFamilyUser.id,
+      emoji: "like",
+    });
+    assert.equal(
+      await prisma.socialReaction.count({ where: { postId: post.id, userId: closeFamilyUser.id } }),
+      0,
+    );
+    const afterUnlike = await getSocialHubData(wedding.slug, closeFamilyUser.id);
+    assert.equal(afterUnlike.posts.find((row) => row.id === post.id).reactions.like, 1);
+    assert.deepEqual(afterUnlike.posts.find((row) => row.id === post.id).myReactions, []);
 
     // 6. Close Family Room: polls, single-choice switch, multi-choice, close, tasks
     await createFamilyPoll({

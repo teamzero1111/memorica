@@ -425,7 +425,7 @@ function load(file) {
     response = await postToSocial({
       action: "react",
       postId: directPost.id,
-      emoji: "heart",
+      emoji: "like",
       notifyWhatsApp: true,
     });
     assert.equal(response.status, 201);

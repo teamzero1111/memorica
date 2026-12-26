@@ -228,6 +228,12 @@ export interface SocialCommentDTO {
 
 export const ALL_INVITATION_GROUPS = "all-groups";
 
+export interface SocialReactionUserDTO {
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
 export interface SocialPostDTO {
   invitationGroupId?: string | null;
   invitationGroupName?: string | null;
@@ -250,6 +256,7 @@ export interface SocialPostDTO {
   createdAt: string;
   reactions: Record<SocialReactionId, number>;
   myReactions: SocialReactionId[];
+  likedBy: SocialReactionUserDTO[];
   comments: SocialCommentDTO[];
 }
 

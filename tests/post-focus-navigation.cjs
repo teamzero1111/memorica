@@ -7,7 +7,7 @@ const React = require("react");
 const componentFile = path.resolve("src/components/social/CelebrationSocialHub.tsx");
 const source = fs.readFileSync(componentFile, "utf8");
 
-function makePost(id, content, createdAt) {
+function makePost(id, content, createdAt, overrides = {}) {
   return {
     id,
     weddingId: "event-1",
@@ -24,10 +24,20 @@ function makePost(id, content, createdAt) {
     subEventName: null,
     sourceUpdateId: null,
     createdAt: createdAt || "2026-12-15T10:00:00.000Z",
-    reactions: { heart: 0, party: 0, blessings: 0, sparkles: 0 },
+    reactions: { like: 0 },
     myReactions: [],
+    likedBy: [],
     comments: [],
+    ...overrides,
   };
+}
+
+function textOf(node) {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (node.props && node.props.children !== undefined) return textOf(node.props.children);
+  return "";
 }
 
 function makeHub(posts) {
@@ -119,7 +129,7 @@ function createHarness({ fetchImpl, reduceMotion = false }) {
     "next/link": { __esModule: true, default: Link },
     "@/components/AuthProvider": { useAuth: () => auth },
     "@/lib/format": {
-      SOCIAL_REACTIONS: [{ id: "heart", symbol: "♥" }],
+      SOCIAL_REACTIONS: [{ id: "like", symbol: "❤️" }],
       formatCountdownLabel: () => "In 30 days",
     },
     "@/lib/types": {
@@ -170,11 +180,11 @@ function createHarness({ fetchImpl, reduceMotion = false }) {
       scrollIntoView: (options) => scrollCalls.push({ id, ...options }),
     }),
   };
-  global.fetch = async (url) => {
+  global.fetch = async (url, options) => {
     const parsed = new URL(String(url), "https://memorica.example");
     const postId = parsed.searchParams.get("postId");
-    fetchCalls.push({ path: parsed.pathname, postId });
-    return fetchImpl(postId, url);
+    fetchCalls.push({ path: parsed.pathname, postId, options });
+    return fetchImpl(postId, url, options);
   };
 
   function renderOnce() {
@@ -248,6 +258,9 @@ function createHarness({ fetchImpl, reduceMotion = false }) {
     scrollCalls,
     fetchCalls,
     article,
+    findAll(predicate) {
+      return findElements(tree, predicate);
+    },
     button(label) {
       return findElements(tree, node => node.type === "button" && node.props.children === label)[0];
     },
@@ -377,10 +390,140 @@ function createHarness({ fetchImpl, reduceMotion = false }) {
     groupHarness.cleanup();
   }
 
+  // Feed cards keep a single Like reaction beside the comment count, show at
+  // most two liker names with "…" for the full list, and reveal comments with
+  // their composer on click.
+  const likers = [
+    { userId: "u1", name: "Aarav Verma", avatarUrl: null },
+    { userId: "u2", name: "Diya Patel", avatarUrl: null },
+    { userId: "u3", name: "Meera Nair", avatarUrl: null },
+  ];
+  const engagementCalls = [];
+  let engagementPost = makePost("engaged-post", "Loved the sangeet!", "2026-12-15T10:00:00.000Z", {
+    reactions: { like: 3 },
+    likedBy: likers,
+    comments: [{
+      id: "c1",
+      postId: "engaged-post",
+      authorUserId: "u2",
+      authorName: "Diya Patel",
+      authorAvatarUrl: null,
+      content: "So fun!",
+      createdAt: "2026-12-15T11:00:00.000Z",
+    }],
+  });
+  const engagementHarness = createHarness({
+    async fetchImpl(_postId, _url, options) {
+      if (options?.method === "POST") {
+        const body = JSON.parse(options.body);
+        engagementCalls.push(body);
+        if (body.action === "react") {
+          engagementPost = {
+            ...engagementPost,
+            reactions: { like: 4 },
+            myReactions: ["like"],
+            likedBy: [...likers, { userId: "viewer-1", name: "Viewer", avatarUrl: null }],
+          };
+        }
+        if (body.action === "comment") {
+          engagementPost = {
+            ...engagementPost,
+            comments: [
+              ...engagementPost.comments,
+              {
+                id: "c2",
+                postId: "engaged-post",
+                authorUserId: "viewer-1",
+                authorName: "Viewer",
+                authorAvatarUrl: null,
+                content: body.content,
+                createdAt: "2026-12-15T12:00:00.000Z",
+              },
+            ],
+          };
+        }
+        return { ok: true, status: 201, json: async () => makeHub([engagementPost]) };
+      }
+      return { ok: true, status: 200, json: async () => makeHub([engagementPost]) };
+    },
+  });
+  try {
+    await engagementHarness.mount({});
+    const find = (predicate) => engagementHarness.findAll(predicate);
+    const buttonByLabel = (label) => find(
+      (node) => node.type === "button" && node.props["aria-label"] === label
+    )[0];
+    const articleText = textOf(engagementHarness.article("engaged-post"));
+    assert.match(articleText, /Liked by/);
+    assert.match(articleText, /Aarav Verma, Diya Patel/);
+    assert.doesNotMatch(articleText, /Meera Nair/, "Only the first two liker names show on the card");
+
+    const likeButton = buttonByLabel("Like this post");
+    assert.ok(likeButton, "A single Like reaction renders");
+    assert.equal(likeButton.props["aria-pressed"], false);
+    assert.match(textOf(likeButton), /Like3/);
+    const commentToggle = find(
+      (node) => node.type === "button" && /show comments$/.test(String(node.props["aria-label"]))
+    )[0];
+    assert.ok(commentToggle, "Comment count sits beside the Like count");
+    assert.equal(textOf(commentToggle), "1", "Comment control shows only its count");
+
+    const ellipsisButton = find(
+      (node) => node.type === "button" && /view everyone who liked this post/.test(String(node.props["aria-label"]))
+    )[0];
+    assert.ok(ellipsisButton, "Ellipsis opens the full likers list");
+    ellipsisButton.props.onClick();
+    await engagementHarness.resolvePending();
+    const likersDialog = find(
+      (node) => node.props?.role === "dialog" && /People who liked this post/.test(String(node.props["aria-label"]))
+    )[0];
+    assert.ok(likersDialog);
+    const dialogText = textOf(likersDialog);
+    for (const name of ["Aarav Verma", "Diya Patel", "Meera Nair"]) {
+      assert.match(dialogText, new RegExp(name), `${name} appears in the likers list`);
+    }
+
+    const openComments = find(
+      (node) => node.type === "button" && /show comments$/.test(String(node.props["aria-label"]))
+    )[0];
+    openComments.props.onClick();
+    await engagementHarness.resolvePending();
+    assert.equal(
+      find((node) => node.type === "button" && /hide comments$/.test(String(node.props["aria-label"]))).length,
+      1
+    );
+    const commentInput = find(
+      (node) => node.type === "input" && node.props["aria-label"] === "Write a comment"
+    )[0];
+    assert.ok(commentInput, "Clicking the count reveals the comments composer");
+    commentInput.props.onChange({ target: { value: "Congratulations!" } });
+    await engagementHarness.resolvePending();
+    engagementHarness.button("Comment").props.onClick();
+    await engagementHarness.resolvePending();
+    assert.deepEqual(
+      engagementCalls.find((body) => body.action === "comment"),
+      { action: "comment", postId: "engaged-post", content: "Congratulations!" }
+    );
+    assert.match(textOf(engagementHarness.article("engaged-post")), /Congratulations!/);
+
+    buttonByLabel("Like this post").props.onClick();
+    await engagementHarness.resolvePending();
+    assert.deepEqual(
+      engagementCalls.find((body) => body.action === "react"),
+      { action: "react", postId: "engaged-post", emoji: "like" }
+    );
+    const likedButton = buttonByLabel("Unlike this post");
+    assert.ok(likedButton);
+    assert.equal(likedButton.props["aria-pressed"], true);
+    assert.match(textOf(likedButton), /Like4/);
+  } finally {
+    engagementHarness.cleanup();
+  }
+
   assert.match(source, /valid WhatsApp number/);
   assert.doesNotMatch(source, /verified number/);
   console.log(
-    "PASS: post permalink navigation reloads on focusPostId changes, loads older posts by id, ignores stale responses, scrolls/highlights the selected post, and respects reduced motion; notification wording says valid WhatsApp number. No network or WhatsApp calls made."
+    "PASS: post permalink navigation reloads on focusPostId changes, loads older posts by id, ignores stale responses, scrolls/highlights the selected post, and respects reduced motion; feed cards show one Like count beside the comment count, a two-name likers summary with a full-list ellipsis dialog, and an expandable comments composer; notification wording says valid WhatsApp number. No network or WhatsApp calls made."
   );
 })().catch((error) => {
   console.error(error);
